@@ -370,22 +370,28 @@ export function setProgression(templateExerciseId: number, progression: Progress
 
 /** The numbers behind the rule: the kg step and how many good runs it waits for. */
 export function setProgressionRule(templateExerciseId: number, rule: { increment?: number; everyRuns?: number }) {
-  db.withTransactionSync(() => {
-    if (rule.increment !== undefined) db.runSync('UPDATE template_exercises SET increment = ? WHERE id = ?', Math.max(0, rule.increment), templateExerciseId);
-    if (rule.everyRuns !== undefined) db.runSync('UPDATE template_exercises SET every_runs = ? WHERE id = ?', Math.max(1, Math.round(rule.everyRuns)), templateExerciseId);
-    syncLinked(templateExerciseId);
-  });
+  db.withTransactionSync(() => writeProgressionRule(templateExerciseId, rule));
   notify();
 }
 
+/** The writes of `setProgressionRule`, for a caller already inside a transaction (SQLite can't nest them). */
+export function writeProgressionRule(templateExerciseId: number, rule: { increment?: number; everyRuns?: number }) {
+  if (rule.increment !== undefined) db.runSync('UPDATE template_exercises SET increment = ? WHERE id = ?', Math.max(0, rule.increment), templateExerciseId);
+  if (rule.everyRuns !== undefined) db.runSync('UPDATE template_exercises SET every_runs = ? WHERE id = ?', Math.max(1, Math.round(rule.everyRuns)), templateExerciseId);
+  syncLinked(templateExerciseId);
+}
+
 export function setRepRange(templateExerciseId: number, repMin: number, repMax: number) {
+  db.withTransactionSync(() => writeRepRange(templateExerciseId, repMin, repMax));
+  notify();
+}
+
+/** The writes of `setRepRange`, for a caller already inside a transaction. */
+export function writeRepRange(templateExerciseId: number, repMin: number, repMax: number) {
   const min = Math.max(1, Math.round(repMin));
   const max = Math.max(min + 1, Math.round(repMax));
-  db.withTransactionSync(() => {
-    db.runSync('UPDATE template_exercises SET rep_min = ?, rep_max = ? WHERE id = ?', min, max, templateExerciseId);
-    syncLinked(templateExerciseId);
-  });
-  notify();
+  db.runSync('UPDATE template_exercises SET rep_min = ?, rep_max = ? WHERE id = ?', min, max, templateExerciseId);
+  syncLinked(templateExerciseId);
 }
 
 /**
