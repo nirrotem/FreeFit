@@ -1,0 +1,84 @@
+# Builds an installable Android APK of FreeFit on every push to main and publishes it as a
+# GitHub release. The newest one is always at:
+#   https://github.com/nirrotem/FreeFit/releases/latest/download/FreeFit.apk
+#
+# No Expo account is needed: the native project is generated with `expo prebuild` and built with
+# Gradle. The APK is signed with the React Native template's debug key, which is the same on
+# every build, so each new APK installs over the last one and keeps the app's data.
+# Only arm64 is built (every recent Android phone), which keeps the build short.
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Install
+        run: npm ci
+
+      - name: Test
+        run: npm test
+
+      - name: Number this build
+        # Android only installs an update whose versionCode is at least the installed one's.
+        run: node -e "const f='app.json',c=require('./'+f);c.expo.android.versionCode=Number(process.env.GITHUB_RUN_NUMBER);require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
+
+      - name: Generate the Android project
+        run: npx expo prebuild --platform android --no-install
+        env:
+          CI: 1
+
+      - name: Build the APK
+        working-directory: android
+        env:
+          NODE_ENV: production
+        run: |
+          sed -i 's/^org.gradle.jvmargs=.*/org.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g/' gradle.properties
+          set -o pipefail
+          ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a 2>&1 | tee ../build.log
+
+      - name: Show why the build failed
+        if: failure()
+        run: |
+          [ -f build.log ] || exit 0
+          msg=$( (grep -n -A30 'What went wrong' build.log || tail -n 60 build.log) | head -n 80)
+          msg="${msg//'%'/'%25'}"; msg="${msg//$'\n'/'%0A'}"; msg="${msg//$'\r'/'%0D'}"
+          echo "::error title=Gradle build failed::$msg"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk FreeFit.apk
+          short=$(git rev-parse --short HEAD)
+          gh release create "apk-${GITHUB_RUN_NUMBER}" FreeFit.apk \
+            --target "$GITHUB_SHA" \
+            --title "FreeFit build ${GITHUB_RUN_NUMBER}" \
+            --notes "Android APK built from ${short}: $(git log -1 --format=%s)" \
+            --latest
