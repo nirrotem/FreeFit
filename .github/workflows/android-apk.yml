@@ -1,11 +1,24 @@
-# Builds an installable Android APK of FreeFit on every push to main and publishes it as a
-# GitHub release. Pull requests into main get the same build as a check, without publishing. The newest one is always at:
-#   https://github.com/nirrotem/FreeFit/releases/latest/download/FreeFit.apk
+# Gets each change on main to Nir's phone the fastest way it can go.
 #
-# No Expo account is needed: the native project is generated with `expo prebuild` and built with
-# Gradle. The APK is signed with the React Native template's debug key, which is the same on
-# every build, so each new APK installs over the last one and keeps the app's data.
-# Only arm64 is built (every recent Android phone), which keeps the build short.
+# The "runtime version" is a fingerprint of everything native: native packages, permissions,
+# config plugins, the icon and name in app.json (see fingerprint.config.js for what it leaves out).
+# - Same runtime as the newest APK release: only JavaScript changed. It is published as an EAS
+#   Update (about 2-3 minutes), and the installed app picks it up on its next launch or return
+#   to the foreground, then offers a restart (src/components/UpdateHost.tsx).
+# - Different runtime: a new APK is built (10-15 minutes) and published as a GitHub release,
+#   with runtime.txt next to it so both this workflow and the app can tell which runtime it has.
+#   The app offers the download. The newest APK is always at:
+#     https://github.com/nirrotem/FreeFit/releases/latest/download/FreeFit.apk
+# Pull requests get the same decision as a check: tests and a JavaScript bundle, plus the APK
+# build only when the runtime changed. A manual run can force an APK build.
+#
+# EAS Update needs the EXPO_TOKEN repository secret (an expo.dev access token for nirotems-team).
+# Without it every push to main builds an APK, as before.
+#
+# The APK itself needs no Expo account: the native project is generated with `expo prebuild` and
+# built with Gradle, signed with the React Native template's debug key, which is the same on every
+# build, so each new APK installs over the last one and keeps the app's data. Only arm64 is built
+# (every recent Android phone), which keeps the build short.
 name: Android APK
 
 on:
@@ -14,6 +27,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      apk:
+        description: Build a new APK even if only JavaScript changed
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -23,7 +41,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  apk:
+  ship:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -34,29 +52,82 @@ jobs:
           node-version: 22
           cache: npm
 
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: 17
-
-      - uses: gradle/actions/setup-gradle@v5
-
       - name: Install
         run: npm ci
 
       - name: Test
         run: npm test
 
-      - name: Number this build
-        # Android only installs an update whose versionCode is at least the installed one's.
-        run: node -e "const f='app.json',c=require('./'+f);c.expo.android.versionCode=Number(process.env.GITHUB_RUN_NUMBER);require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
+      - name: APK or update?
+        id: decide
+        env:
+          FORCE_APK: ${{ inputs.apk }}
+          HAS_EXPO_TOKEN: ${{ secrets.EXPO_TOKEN != '' }}
+        run: |
+          runtime=$(npx expo-updates fingerprint:generate --platform android | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).hash))')
+          released=$(curl -sfL "https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/runtime.txt" || true)
+          echo "Runtime of this commit: $runtime"
+          echo "Runtime of the newest APK: ${released:-unknown}"
+          if [ "$FORCE_APK" = "true" ]; then
+            ship=apk; why="asked for by hand"
+          elif [ "$runtime" != "$released" ]; then
+            ship=apk; why="the native side changed since the newest APK"
+          elif [ "$GITHUB_EVENT_NAME" != "pull_request" ] && [ "$HAS_EXPO_TOKEN" != "true" ]; then
+            ship=apk; why="only JavaScript changed, but there is no EXPO_TOKEN secret to publish an update with"
+            echo "::warning title=No EXPO_TOKEN::Add the EXPO_TOKEN repository secret so JavaScript-only changes reach the phone in minutes instead of a new APK."
+          else
+            ship=update; why="only JavaScript changed"
+          fi
+          echo "Shipping as: $ship ($why)"
+          echo "### Shipping as ${ship}: ${why}" >> "$GITHUB_STEP_SUMMARY"
+          echo "runtime=$runtime" >> "$GITHUB_OUTPUT"
+          echo "ship=$ship" >> "$GITHUB_OUTPUT"
+
+      - name: Stamp the runtime version
+        # The fingerprint above, written in as a plain string: the APK, its runtime.txt and every
+        # update published for it carry exactly the same value. Android only installs an APK whose
+        # versionCode is at least the installed one's, so that is the run number.
+        env:
+          RUNTIME: ${{ steps.decide.outputs.runtime }}
+        run: node -e "const f='app.json',c=require('./'+f);c.expo.runtimeVersion=process.env.RUNTIME;c.expo.android.versionCode=Number(process.env.GITHUB_RUN_NUMBER);require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
+
+      # --- JavaScript only ---------------------------------------------------------------------
+
+      - name: Check the JavaScript bundle
+        if: steps.decide.outputs.ship == 'update' && github.event_name == 'pull_request'
+        run: npx expo export --platform android --output-dir "$RUNNER_TEMP/bundle"
+
+      - name: Publish the update
+        if: steps.decide.outputs.ship == 'update' && github.event_name != 'pull_request'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          npx --yes eas-cli@^28.2.0 update \
+            --channel production \
+            --environment production \
+            --platform android \
+            --message "$(git log -1 --format=%s)" \
+            --non-interactive
+
+      # --- New APK -----------------------------------------------------------------------------
+
+      - uses: actions/setup-java@v5
+        if: steps.decide.outputs.ship == 'apk'
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v5
+        if: steps.decide.outputs.ship == 'apk'
 
       - name: Generate the Android project
+        if: steps.decide.outputs.ship == 'apk'
         run: npx expo prebuild --platform android --no-install
         env:
           CI: 1
 
       - name: Build the APK
+        if: steps.decide.outputs.ship == 'apk'
         working-directory: android
         env:
           NODE_ENV: production
@@ -73,15 +144,17 @@ jobs:
           msg="${msg//'%'/'%25'}"; msg="${msg//$'\n'/'%0A'}"; msg="${msg//$'\r'/'%0D'}"
           echo "::error title=Gradle build failed::$msg"
 
-      - name: Publish
-        if: github.event_name != 'pull_request'
+      - name: Publish the APK
+        if: steps.decide.outputs.ship == 'apk' && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
+          RUNTIME: ${{ steps.decide.outputs.runtime }}
         run: |
           cp android/app/build/outputs/apk/release/app-release.apk FreeFit.apk
+          echo "$RUNTIME" > runtime.txt
           short=$(git rev-parse --short HEAD)
-          gh release create "apk-${GITHUB_RUN_NUMBER}" FreeFit.apk \
+          gh release create "apk-${GITHUB_RUN_NUMBER}" FreeFit.apk runtime.txt \
             --target "$GITHUB_SHA" \
             --title "FreeFit build ${GITHUB_RUN_NUMBER}" \
-            --notes "Android APK built from ${short}: $(git log -1 --format=%s)" \
+            --notes "Android APK built from ${short}: $(git log -1 --format=%s) (runtime ${RUNTIME})" \
             --latest

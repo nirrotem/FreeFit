@@ -290,6 +290,19 @@ iOS internal builds need the phone's UDID registered on the Apple team (`npx eas
 build will ask for your Apple login to generate the distribution certificate / provisioning profile.
 Bundle ID is `com.liamkelly.workouttracker` (change in `app.json` before the first store submission if you want another).
 
+## Getting changes onto the Android phone (this fork)
+
+Every push to `main` runs `.github/workflows/android-apk.yml`, which picks the fastest way:
+
+- **JavaScript only** (screens, logic, styling): published as an EAS Update to the `production` channel in
+  about 2-3 minutes. The installed app downloads it on launch or when it comes back to the foreground, shows
+  *Update ready · Restart*, and applies it at the next launch anyway. Needs the `EXPO_TOKEN` repository secret.
+- **Native change** (a native package, a permission or plugin in `app.json`, the icon or name): the app's
+  runtime version (a fingerprint, see `fingerprint.config.js`) no longer matches the newest APK, so a new APK
+  is built and released with its `runtime.txt`; the app shows *New app version to install · Download*.
+
+Pull requests run the tests and bundle the JavaScript, and build the APK only when the runtime changed.
+
 Icons are generated from the logo, `assets/logo-source.png`, by `scripts/make-icons.py` (needs Pillow):
 `python3 scripts/make-icons.py assets/logo-source.png assets` rewrites the iOS icon, the Android adaptive
 layers, the splash and the favicon.
