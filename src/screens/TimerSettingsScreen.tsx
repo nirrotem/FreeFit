@@ -42,7 +42,9 @@ export function TimerSettingsScreen({ navigation }: RootScreenProps<'TimerSettin
         title="Rest Timer"
       />
       <ScrollView contentContainerStyle={styles.body}>
-        <Text style={styles.hint}>Between the sets of an exercise: starts when you tick a set, or when you tap the timer.</Text>
+        <Text style={styles.hint}>
+          Between the sets of an exercise: starts when you tick a set, or when you tap the timer. An exercise can have its own: ⋯ on it → Rest time.
+        </Text>
         <DurationStepper seconds={seconds} onChange={setRestSeconds} step={15} presets={PRESETS} large />
 
         <View style={styles.section}>

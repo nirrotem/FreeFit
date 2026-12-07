@@ -5,7 +5,8 @@
  * so the screens draw them inside one bracket and ticks inside one start the superset rest.
  *
  * Which rest a tick starts also depends on whether it finished the exercise (or superset): the
- * last set is followed by the walk to the next exercise, which needs less rest.
+ * last set is followed by the walk to the next exercise, which needs less rest. How long it runs
+ * is `restSecondsFor`: an exercise's own rest time, where it has one, beats the defaults.
  *
  * Auto order: a template can rotate its starting point by one unit every run, so the same
  * exercise isn't always the one you reach when you're tired.
@@ -42,6 +43,23 @@ export function restKindFor(list: Tickable[], exerciseId: number): RestKind {
   const complete = unit.every((e) => e.sets.length > 0 && e.sets.every((s) => s.done));
   if (complete) return 'final';
   return unit.length > 1 ? 'superset' : 'rest';
+}
+
+export type RestDefaults = { rest: number; superset: number; final: number };
+
+/**
+ * How long the rest a tick starts runs, in seconds. An exercise can carry its own rest
+ * (`exerciseRest`, null = the timer's default):
+ * - `rest`: the exercise's own time replaces the default between-set rest;
+ * - `final`: the final-set rest exists because the walk to the next exercise needs less, so it is
+ *   never longer than the exercise's own rest: 60 s curls stay 60 s, 4:00 squats still drop to it;
+ * - `superset`: the pair alternates, so the superset rest applies whatever the exercise says.
+ */
+export function restSecondsFor(kind: RestKind, exerciseRest: number | null, defaults: RestDefaults): number {
+  const own = exerciseRest !== null && exerciseRest > 0 ? exerciseRest : null;
+  if (kind === 'superset') return defaults.superset;
+  if (kind === 'final') return own === null ? defaults.final : Math.min(own, defaults.final);
+  return own ?? defaults.rest;
 }
 
 /**

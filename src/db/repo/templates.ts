@@ -37,6 +37,8 @@ export type TemplateExercise = {
   category: Category;
   /** Counted or timed: a timed exercise's targets are seconds and it has no progression. */
   measure: Measure;
+  /** The exercise's own rest between sets (seconds); null = the rest timer's default. */
+  restSeconds: number | null;
   position: number;
   progression: Progression;
   /** kg added when every set reaches the top of the rep range. */
@@ -97,7 +99,8 @@ export function getTemplate(id: number): Template | null {
 export function getTemplateExercises(templateId: number): TemplateExercise[] {
   const exercises = db
     .getAllSync<Omit<TemplateExercise, 'sets'>>(
-      `SELECT te.id, te.exercise_id AS exerciseId, e.name AS exerciseName, e.category, e.measure, te.position,
+      `SELECT te.id, te.exercise_id AS exerciseId, e.name AS exerciseName, e.category, e.measure,
+              e.rest_seconds AS restSeconds, te.position,
               te.progression, te.increment, te.every_runs AS everyRuns, te.rep_min AS repMin, te.rep_max AS repMax,
               te.last_progressed_from AS lastProgressedFrom, te.superset_group AS supersetGroup,
               te.variety_every AS varietyEvery, te.variety_from AS varietyFrom, te.since, te.swapped_from AS swappedFrom

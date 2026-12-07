@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { groupBySuperset, restKindFor, rotateForRun } from '../ordering.ts';
+import { groupBySuperset, restKindFor, restSecondsFor, rotateForRun } from '../ordering.ts';
 
 const ex = (id, supersetGroup, done = [], total = 3) => ({
   id,
@@ -78,4 +78,32 @@ test('rotateForRun leaves a single unit alone', () => {
   const list = [ex(1, 2), ex(2, 2)];
   assert.deepEqual(rotateForRun(list, 5).map((e) => e.id), [1, 2]);
   assert.deepEqual(rotateForRun([], 5), []);
+});
+
+const DEFAULTS = { rest: 180, superset: 120, final: 120 };
+
+test('restSecondsFor: no rest of its own → the timer defaults', () => {
+  assert.equal(restSecondsFor('rest', null, DEFAULTS), 180);
+  assert.equal(restSecondsFor('final', null, DEFAULTS), 120);
+  assert.equal(restSecondsFor('superset', null, DEFAULTS), 120);
+});
+
+test("restSecondsFor: an exercise's own rest replaces the between-set rest, longer or shorter", () => {
+  assert.equal(restSecondsFor('rest', 90, DEFAULTS), 90);
+  assert.equal(restSecondsFor('rest', 240, DEFAULTS), 240);
+});
+
+test('restSecondsFor: the last set takes the shorter of its own rest and the final-set rest', () => {
+  assert.equal(restSecondsFor('final', 60, DEFAULTS), 60);
+  assert.equal(restSecondsFor('final', 240, DEFAULTS), 120);
+});
+
+test('restSecondsFor: a superset keeps the superset rest', () => {
+  assert.equal(restSecondsFor('superset', 60, DEFAULTS), 120);
+  assert.equal(restSecondsFor('superset', 240, DEFAULTS), 120);
+});
+
+test('restSecondsFor: zero or negative is treated as no rest of its own', () => {
+  assert.equal(restSecondsFor('rest', 0, DEFAULTS), 180);
+  assert.equal(restSecondsFor('final', -5, DEFAULTS), 120);
 });

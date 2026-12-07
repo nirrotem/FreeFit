@@ -521,6 +521,10 @@ const MIGRATIONS: (() => void)[] = [
     }
     db.runSync('UPDATE templates SET variety_every = 0');
   },
+
+  // v27: an exercise can have its own rest between sets (seconds). Null = the rest timer's
+  // default, which is what every exercise had before.
+  () => addColumn('exercises', 'rest_seconds', 'INTEGER'),
 ];
 
 export function migrate() {
