@@ -1,21 +1,21 @@
 {
   "expo": {
     "name": "FreeFit",
-    "slug": "workout-tracker",
+    "slug": "fitness-app",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "workouttracker",
     "userInterfaceStyle": "dark",
     "ios": {
-      "bundleIdentifier": "com.liamkelly.workouttracker",
+      "bundleIdentifier": "com.nirrotem.freefit",
       "supportsTablet": false,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
-      "package": "com.liamkelly.workouttracker",
+      "package": "com.nirrotem.freefit",
       "adaptiveIcon": {
         "backgroundColor": "#FFFFFF",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -85,10 +85,10 @@
     ],
     "extra": {
       "eas": {
-        "projectId": "6bc68b8f-45a8-4409-8727-5641e3856acf"
+        "projectId": "3700be23-12d7-4719-81ad-997a7e1404f1"
       },
       "socialApi": "https://freefit-social.freefit-liamk.workers.dev"
     },
-    "owner": "wakeforce"
+    "owner": "nirotems-team"
   }
 }
