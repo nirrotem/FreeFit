@@ -8,7 +8,7 @@ import { Alert, AppState, Platform } from 'react-native';
 import { getTimerTone } from '../db/repo/settings';
 import { formatDuration } from '../domain/dates';
 import { say, stopSpeaking } from './speech';
-import { DEFAULT_TONE, isToneId, SILENCE, TONES, type ToneId } from './tones';
+import { DEFAULT_TONE, isToneId, SILENCE, TONES, type Tone, type ToneId } from './tones';
 
 /**
  * One app-wide countdown, driven by absolute timestamps so it survives backgrounding. A timer is
@@ -73,6 +73,22 @@ const KEEP_AWAKE_TAG = 'freefit-timer';
 const IN_EXPO_GO = Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
 
 /**
+ * Android is different in two ways that matter here, so the app plays no sound of its own there:
+ *
+ * - Every expo-audio player carries a media session, and Android hands the headphone buttons
+ *   (play/pause, next, previous) to the session of whichever app played sound last. One beep, or
+ *   the silent loop below, was enough for those buttons to land on a silent player in FreeFit and
+ *   stay there with the screen locked, until the music app was opened again.
+ * - React Native pauses its JS timers as soon as the screen goes off, so the silent loop never
+ *   kept the countdown ticking there the way it does on iOS. The bell with the screen off is the
+ *   scheduled notification, which now uses an exact alarm (see app.json) so it rings on time.
+ *
+ * So on Android the silent loop is skipped, and the in-app tone is played by the system as a short
+ * notification (see `chimeViaSystem`), which never makes FreeFit the phone's media app.
+ */
+const ANDROID = Platform.OS === 'android';
+
+/**
  * Play through the iOS "playback" category so the alert sounds with the ringer switch off, and
  * keep the session alive in the background (the app keeps the silent loop below playing while a
  * timer runs, which is what lets the beep fire on time with the screen locked). `mixWithOthers`
@@ -93,6 +109,7 @@ applyAudioMode();
 let keepAlive: AudioPlayer | null = null;
 
 function startKeepAlive() {
+  if (ANDROID) return;
   try {
     if (!keepAlive) {
       keepAlive = createAudioPlayer(SILENCE);
@@ -111,6 +128,7 @@ function startKeepAlive() {
  * that refuses to restart is thrown away and rebuilt.
  */
 function pokeKeepAlive() {
+  if (ANDROID) return;
   try {
     if (keepAlive && keepAlive.playing) return;
     applyAudioMode();
@@ -161,10 +179,17 @@ let tailGen = 0;
 /** How long the session stays up after the last sound, for a chain to start its next step. */
 const TAIL_GRACE_MS = 2500;
 
+/** The Android in-app tone, played as a notification (see `chimeViaSystem`). */
+const CHIME_ID = 'freefit-timer-chime';
+
 Notifications.setNotificationHandler({
   // In the foreground we play the tone ourselves and the screen already shows the countdown, so
-  // keep the system notification out of the way entirely.
-  handleNotification: async () => ({ shouldShowBanner: false, shouldShowList: false, shouldPlaySound: false, shouldSetBadge: false }),
+  // keep the system notification out of the way entirely. The one exception is that tone itself
+  // on Android, which has to be posted for the system to play it.
+  handleNotification: async (n) =>
+    n.request.identifier === CHIME_ID
+      ? { shouldShowBanner: false, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }
+      : { shouldShowBanner: false, shouldShowList: false, shouldPlaySound: false, shouldSetBadge: false },
 });
 
 function emit(next: Partial<TimerSnapshot>) {
@@ -176,6 +201,10 @@ export function currentTone(): ToneId {
   const stored = getTimerTone();
   return isToneId(stored) ? stored : DEFAULT_TONE;
 }
+
+const toneSpec = (id: ToneId): Tone => TONES.find((t) => t.id === id) ?? TONES[0];
+const currentToneSpec = () => toneSpec(currentTone());
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** Seconds from the sequence start to the end of segment i. */
 const endOf = (i: number) => segments.slice(0, i + 1).reduce((acc, s) => acc + s.seconds, 0);
@@ -200,6 +229,10 @@ function tick() {
     const line = segments[i + 1]?.say ?? finalSay ?? undefined;
     if (!late) {
       if (segments[i].silentEnd) say(line);
+      // On Android, away from the app, this boundary's scheduled alert is already ringing (JS only
+      // runs there in the background while a run is being recorded): don't ring it twice.
+      else if (ANDROID && AppState.currentState !== 'active' && notificationIds.length > 0)
+        announcing = wait(currentToneSpec().ms).then(() => new Promise<void>((done) => say(line, done)));
       // Nothing is ever spoken over the bell: the line waits for it to stop ringing.
       else announcing = playTone().then(() => new Promise<void>((done) => say(line, done)));
     }
@@ -287,6 +320,7 @@ async function cancelScheduled() {
 function clearTray() {
   for (let i = 0; i <= highestAlert; i++) dismissAlert(i);
   clearProgress();
+  if (ANDROID) void Notifications.dismissNotificationAsync(CHIME_ID).catch(() => {});
 }
 
 /** Android 8+ picks the sound from the channel, so keep one channel per tone. */
@@ -439,15 +473,26 @@ async function scheduleNotifications(segs: Segment[], finalTitle: string) {
 let tonePending: Promise<void> = Promise.resolve();
 
 /**
- * Play a tone now (also used by the settings screen to preview), resolving when the sample ends. A
- * fresh player per play: a reused expo-audio player that has reached the end ignores `play()` until
- * an (async) seek lands, which made every tone after the first one silent.
+ * Play a tone now (also used by the settings screen to preview), resolving when the sample ends.
+ * On Android the system plays it (see `ANDROID`); elsewhere, and on Android if notifications are
+ * off, the app plays it itself.
  */
 export function playTone(id: ToneId = currentTone()): Promise<void> {
-  const done = new Promise<void>((resolve) => {
+  const tone = toneSpec(id);
+  const done = ANDROID && notificationsGranted ? chimeViaSystem(tone) : playToneInApp(tone);
+  tonePending = done;
+  if (Platform.OS !== 'web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+  return done;
+}
+
+/**
+ * A fresh player per play: a reused expo-audio player that has reached the end ignores `play()`
+ * until an (async) seek lands, which made every tone after the first one silent.
+ */
+function playToneInApp(tone: Tone): Promise<void> {
+  return new Promise<void>((resolve) => {
     try {
       applyAudioMode();
-      const tone = TONES.find((t) => t.id === id) ?? TONES[0];
       const player: AudioPlayer = createAudioPlayer(tone.source);
       let released = false;
       let nudges = 0;
@@ -478,9 +523,61 @@ export function playTone(id: ToneId = currentTone()): Promise<void> {
       resolve();
     }
   });
-  tonePending = done;
-  if (Platform.OS !== 'web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-  return done;
+}
+
+/** Channel settings are fixed once Android has created the channel, so the id carries a version. */
+const chimeChannelId = (tone: ToneId) => `chime-${tone}-1`;
+const chimeChannels = new Map<ToneId, Promise<unknown>>();
+/** Bumped by every chime, so clearing an old one can't cut a newer one short. */
+let chimeGen = 0;
+
+/**
+ * Android's in-app tone: a notification on a channel that only makes a sound. Default importance
+ * plays the sound without a banner over the screen; media usage keeps it where the in-app tone
+ * always was, at media volume and in the headphones when they're on, and it still plays with the
+ * ringer on vibrate. The system plays it, not the app, so the headphone buttons stay with the
+ * music app. It is cleared from the tray once it has rung.
+ */
+function chimeViaSystem(tone: Tone): Promise<void> {
+  const gen = ++chimeGen;
+  const channelId = chimeChannelId(tone.id);
+  let channel = chimeChannels.get(tone.id);
+  if (!channel) {
+    channel = Notifications.setNotificationChannelAsync(channelId, {
+      name: `In-app tone · ${tone.label}`,
+      importance: Notifications.AndroidImportance.DEFAULT,
+      sound: IN_EXPO_GO ? undefined : tone.notificationSound,
+      enableVibrate: false,
+      vibrationPattern: null,
+      enableLights: false,
+      showBadge: false,
+      audioAttributes: {
+        usage: Notifications.AndroidAudioUsage.MEDIA,
+        contentType: Notifications.AndroidAudioContentType.SONIFICATION,
+      },
+    });
+    chimeChannels.set(tone.id, channel);
+    // A failure is retried next time rather than remembered.
+    channel.catch(() => chimeChannels.delete(tone.id));
+  }
+  return channel
+    .then(() =>
+      Notifications.scheduleNotificationAsync({
+        identifier: CHIME_ID,
+        content: { title: 'FreeFit', sound: IN_EXPO_GO ? 'default' : tone.notificationSound },
+        trigger: { channelId },
+      }),
+    )
+    .then(
+      () => {
+        setTimeout(() => {
+          if (gen === chimeGen) void Notifications.dismissNotificationAsync(CHIME_ID).catch(() => {});
+        }, tone.ms + 1500);
+        return wait(tone.ms + 150);
+      },
+      // Couldn't post it: better the app plays the bell itself than no bell at all.
+      () => playToneInApp(tone),
+    );
 }
 
 /** Run `cb` once the bell has stopped ringing (immediately if none is). */
