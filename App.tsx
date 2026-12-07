@@ -5,6 +5,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { migrate } from './src/db';
 import { MenuHost } from './src/components/MenuHost';
 import { TipHost } from './src/components/TipHost';
+import { UpdateHost } from './src/components/UpdateHost';
 import { RootNavigator } from './src/navigation/RootNavigator';
 import { StyleSheet } from 'react-native';
 import { colors } from './src/theme';
@@ -42,6 +43,8 @@ export default function App() {
           <TipHost />
           {/* One sheet for every context menu, above the navigator so it covers whatever is open. */}
           <MenuHost />
+          {/* "Update ready" / "New app version" pill, only in a release build. */}
+          <UpdateHost />
         </NavigationContainer>
       </SafeAreaProvider>
     </GestureHandlerRootView>
