@@ -5,7 +5,9 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLiveQuery } from '../db/live';
 import { listRuns, runsOn } from '../db/repo/runs';
 import { addDays, fromDateKey, todayKey } from '../domain/dates';
-import { formatClock, formatKm, rateOf, SPORTS, type Sport } from '../domain/run';
+import { agoLabel } from '../domain/intervals';
+import { formatClock, formatKm, labelOf, rateOf, RECORDABLE, SPORTS, type Sport } from '../domain/run';
+import { readConnection, useIntervalsSyncing } from '../intervals/sync';
 import { activeMsAt, useRun } from '../run/tracker';
 import { setSelectedDate } from '../state/selectedDate';
 import { tipDone } from '../state/tips';
@@ -14,7 +16,6 @@ import { HeroCard } from './HeroCard';
 import { RunArt } from './RunArt';
 import { TipTarget } from './TipTarget';
 
-const SPORT_LIST = Object.keys(SPORTS) as Sport[];
 
 /**
  * The top of the Cardio tab. The day's routine is the page, so starting a run or a ride is two
@@ -31,13 +32,14 @@ export function RunQuickStart({ date }: { date: string }) {
     const monday = addDays(todayKey(), -((fromDateKey(todayKey()).getDay() + 6) % 7));
     const all = listRuns();
     const km = (sport: Sport) => all.filter((r) => r.sport === sport && r.date >= monday).reduce((s, r) => s + r.distanceM, 0);
-    return { run: km('run'), ride: km('ride'), any: all.length > 0 };
+    const cardio = all.filter((r) => r.sport === 'cardio' && r.date >= monday).length;
+    return { run: km('run'), ride: km('ride'), cardio, any: all.length > 0, intervals: readConnection() };
   });
+  const syncing = useIntervalsSyncing();
 
-  // The live card's clock.
+  // The live card's clock; when idle, a slow tick keeps "Synced 5 min ago" honest.
   useEffect(() => {
-    if (run.status === 'idle') return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
+    const timer = setInterval(() => setNow(Date.now()), run.status === 'idle' ? 30_000 : 1000);
     return () => clearInterval(timer);
   }, [run.status]);
 
@@ -59,12 +61,21 @@ export function RunQuickStart({ date }: { date: string }) {
       />
     );
   }
-  const summary = [week.run > 0 ? `${formatKm(week.run)} km run` : null, week.ride > 0 ? `${formatKm(week.ride)} km ridden` : null].filter(Boolean).join(' · ');
+  const summary = [
+    week.run > 0 ? `${formatKm(week.run)} km run` : null,
+    week.ride > 0 ? `${formatKm(week.ride)} km ridden` : null,
+    week.cardio > 0 ? `${week.cardio} cardio` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  // intervals.icu: how fresh the import is, or an offer to connect it.
+  const icu = week.intervals;
+  const icuLabel = syncing ? 'Syncing…' : icu ? (icu.syncedAt ? `Synced ${agoLabel(icu.syncedAt, now)}` : 'intervals.icu') : 'intervals.icu';
 
   return (
     <TipTarget id="runStart" style={styles.wrap}>
       <View style={styles.tiles}>
-        {SPORT_LIST.map((sport) => (
+        {RECORDABLE.map((sport) => (
           <Pressable
             key={sport}
             onPress={() => open(sport)}
@@ -83,14 +94,34 @@ export function RunQuickStart({ date }: { date: string }) {
           </Pressable>
         ))}
       </View>
-      {week.any ? (
-        <Pressable onPress={() => navigation.navigate('RunHistory')} hitSlop={6} accessibilityRole="button" style={({ pressed }) => [styles.link, pressed && styles.pressed]}>
-          <Text style={styles.linkText} numberOfLines={1}>
-            {summary ? `This week: ${summary}` : 'Your runs and rides'}
+      <View style={styles.links}>
+        {week.any ? (
+          <Pressable onPress={() => navigation.navigate('RunHistory')} hitSlop={6} accessibilityRole="button" style={({ pressed }) => [styles.link, pressed && styles.pressed]}>
+            <Text style={styles.linkText} numberOfLines={1}>
+              {summary ? `This week: ${summary}` : 'Your runs and rides'}
+            </Text>
+            <Ionicons name="chevron-forward" size={14} color={colors.accent} />
+          </Pressable>
+        ) : (
+          <View />
+        )}
+        <Pressable
+          onPress={() => navigation.navigate('Intervals')}
+          hitSlop={6}
+          accessibilityRole="button"
+          accessibilityLabel={icu ? `intervals.icu, ${icuLabel}` : 'connect intervals.icu'}
+          style={({ pressed }) => [styles.icu, pressed && styles.pressed]}
+        >
+          <Ionicons
+            name={icu?.last?.error && !syncing ? 'alert-circle-outline' : icu ? 'sync' : 'cloud-download-outline'}
+            size={14}
+            color={icu?.last?.error && !syncing ? colors.red : colors.textMuted}
+          />
+          <Text style={styles.icuText} numberOfLines={1}>
+            {icuLabel}
           </Text>
-          <Ionicons name="chevron-forward" size={14} color={colors.accent} />
         </Pressable>
-      ) : null}
+      </View>
     </TipTarget>
   );
 }
@@ -104,6 +135,15 @@ export function RunsOnDay({ date }: { date: string }) {
     <View style={styles.list}>
       {day.map((r) => {
         const rate = rateOf(r.sport, r.distanceM, r.activeS * 1000);
+        // Other cardio may have no distance at all (the elliptical): then time is the headline.
+        const far = r.distanceM >= 10;
+        const sub = [
+          far ? formatClock(r.activeS * 1000) : null,
+          far ? `${rate.value} ${rate.unit}` : null,
+          r.ascentM > 0 && r.sport !== 'cardio' ? `${Math.round(r.ascentM)} m climb` : null,
+          r.avgHr ? `♥ ${r.avgHr}` : null,
+          !far && r.calories ? `${r.calories} kcal` : null,
+        ].filter(Boolean);
         return (
           <Pressable
             key={r.id}
@@ -115,13 +155,14 @@ export function RunsOnDay({ date }: { date: string }) {
               <Ionicons name={SPORTS[r.sport].icon} size={22} color={colors.accent} />
             </View>
             <View style={styles.rowText}>
-              <Text style={styles.rowTitle}>
-                {SPORTS[r.sport].label} · {formatKm(r.distanceM)} km
+              <Text style={styles.rowTitle} numberOfLines={1}>
+                {labelOf(r.sport, r.activityType)} · {far ? `${formatKm(r.distanceM)} km` : formatClock(r.activeS * 1000)}
               </Text>
-              <Text style={styles.rowSub}>
-                {formatClock(r.activeS * 1000)} · {rate.value} {rate.unit}
-                {r.ascentM > 0 ? ` · ${Math.round(r.ascentM)} m climb` : ''}
-              </Text>
+              {sub.length > 0 ? (
+                <Text style={styles.rowSub} numberOfLines={1}>
+                  {sub.join(' · ')}
+                </Text>
+              ) : null}
             </View>
             <Ionicons name="chevron-forward" size={18} color={colors.border} />
           </Pressable>
@@ -148,8 +189,11 @@ const styles = StyleSheet.create({
   tileText: { flex: 1 },
   tileTitle: { color: colors.text, fontSize: 17, fontWeight: '700' },
   tileSub: { color: colors.textMuted, fontSize: 12, fontWeight: '600', letterSpacing: 0.4 },
-  link: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-start', paddingHorizontal: spacing.xs },
+  links: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
+  link: { flexDirection: 'row', alignItems: 'center', gap: 2, flexShrink: 1, paddingHorizontal: spacing.xs },
   linkText: { color: colors.accent, fontSize: 14, fontWeight: '600', flexShrink: 1 },
+  icu: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 0, paddingHorizontal: spacing.xs },
+  icuText: { color: colors.textMuted, fontSize: 13, fontWeight: '600' },
   list: { gap: spacing.sm },
   row: {
     flexDirection: 'row',

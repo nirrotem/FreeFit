@@ -11,10 +11,13 @@ import { colors } from './src/theme';
 // Defines the background location task at load: iOS can relaunch the app just to deliver a fix.
 import './src/run/tracker';
 import { startStatsSync } from './src/social/api';
+import { startIntervalsSync } from './src/intervals/sync';
 
 // Schema + seed run synchronously before the first render so every screen can query immediately.
 migrate();
 startStatsSync();
+// Cardio from intervals.icu, if connected: on launch and whenever the app comes back.
+startIntervalsSync();
 
 const theme = {
   ...DarkTheme,

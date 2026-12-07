@@ -521,6 +521,31 @@ const MIGRATIONS: (() => void)[] = [
     }
     db.runSync('UPDATE templates SET variety_every = 0');
   },
+
+  // v27: cardio imported from intervals.icu lives in `runs` too, so history, the calendar, the
+  // streak and Friends count it without knowing. `source` is 'intervals' for those (null for one
+  // recorded here) and `external_id` its id there, unique so a re-sync updates rather than
+  // duplicates. Other cardio (a walk, the elliptical) is sport 'cardio' with its own type in
+  // `activity_type`. The heart rate comes with it: average, max, time in each zone (JSON
+  // seconds) and a trace for the chart (JSON [seconds, bpm]). An import deleted in the app is
+  // remembered in run_imports_skipped so the next sync doesn't bring it back.
+  () => {
+    addColumn('runs', 'source', 'TEXT');
+    addColumn('runs', 'external_id', 'TEXT');
+    addColumn('runs', 'name', 'TEXT');
+    addColumn('runs', 'activity_type', 'TEXT');
+    addColumn('runs', 'avg_hr', 'REAL');
+    addColumn('runs', 'max_hr', 'REAL');
+    addColumn('runs', 'calories', 'REAL');
+    addColumn('runs', 'training_load', 'REAL');
+    addColumn('runs', 'hr_zones', 'TEXT');
+    addColumn('runs', 'hr_series', 'TEXT');
+    addColumn('runs', 'device', 'TEXT');
+    db.execSync(`
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_runs_external ON runs(external_id) WHERE external_id IS NOT NULL;
+      CREATE TABLE IF NOT EXISTS run_imports_skipped (external_id TEXT PRIMARY KEY);
+    `);
+  },
 ];
 
 export function migrate() {

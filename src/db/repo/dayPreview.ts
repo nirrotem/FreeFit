@@ -2,7 +2,7 @@ import { db } from '..';
 import { formatDuration } from '../../domain/dates';
 import { describeBlock } from '../../domain/hiit';
 import type { Measure } from '../../domain/measure';
-import { formatClock, formatKm, rateOf, SPORTS, type Sport } from '../../domain/run';
+import { formatClock, formatKm, labelOf, rateOf, SPORTS, type ActivitySport } from '../../domain/run';
 import { runsOn } from './runs';
 import type { CalendarKind } from '../../navigation/types';
 import { getHiitItems, getHiitSession } from './hiit';
@@ -57,10 +57,13 @@ export function getDayPreview(kind: CalendarKind, date: string): DayPreview | nu
   const recorded = runsOn(date);
   const runs = recorded.map((r) => {
     const rate = rateOf(r.sport, r.distanceM, r.activeS * 1000);
+    const far = r.distanceM >= 10;
     return {
       key: `r${r.id}`,
-      label: SPORTS[r.sport].label,
-      sub: `${formatKm(r.distanceM)} km · ${formatClock(r.activeS * 1000)} · ${rate.value} ${rate.unit}`,
+      label: labelOf(r.sport, r.activityType),
+      sub: [far ? `${formatKm(r.distanceM)} km` : null, formatClock(r.activeS * 1000), far ? `${rate.value} ${rate.unit}` : null, r.avgHr ? `♥ ${r.avgHr}` : null]
+        .filter(Boolean)
+        .join(' · '),
       done: true,
     };
   });
@@ -70,7 +73,7 @@ export function getDayPreview(kind: CalendarKind, date: string): DayPreview | nu
   if (lines.length === 0) return null;
   const routine = blocks.length > 0 ? (session?.templateName ?? 'Ad-hoc cardio') : null;
   // "Run", "2 rides", "Run + ride".
-  const ran = (Object.keys(SPORTS) as Sport[])
+  const ran = (Object.keys(SPORTS) as ActivitySport[])
     .map((sport) => {
       const n = recorded.filter((r) => r.sport === sport).length;
       return n === 0 ? null : n === 1 ? SPORTS[sport].label : `${n} ${SPORTS[sport].plural}`;
