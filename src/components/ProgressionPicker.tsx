@@ -1,18 +1,23 @@
 import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
-import { describeAuto } from '../domain/progressionCore';
+import { describeAuto, describeLinear } from '../domain/progressionCore';
 import { colors, radius, spacing } from '../theme';
 
+type Mode = 'auto' | 'linear' | 'none';
+
 type Props = {
-  /** 'auto' when the switch is on; 'none' when it's off. */
-  progression: 'auto' | 'none';
+  /** 'none' when the switch is off; otherwise which rule it runs (reps then weight, or weight only). */
+  progression: Mode;
   increment: number;
   everyRuns: number;
   repMin: number | null;
   repMax: number | null;
   /** True when every set target is 0 kg (bodyweight): progression then adds reps only. */
   bodyweight: boolean;
-  onToggle: (on: boolean) => void;
+  /** Other templates this exercise is linked with: the rule and the numbers are shared with them. */
+  linkedWith?: string | null;
+  /** Switch off ('none'), on ('auto'), or between the two rules. */
+  onChangeMode: (mode: Mode) => void;
   onChangeRule: (rule: { increment?: number; everyRuns?: number }) => void;
   onChangeRange: (repMin: number, repMax: number) => void;
 };
@@ -20,10 +25,15 @@ type Props = {
 const MAX_REPS = 30;
 const EVERY = [1, 2, 3, 4];
 const everyLabel = (n: number) => (n === 1 ? 'Every run' : `${n} runs`);
+const MODES: { mode: 'auto' | 'linear'; label: string }[] = [
+  { mode: 'auto', label: 'Reps, then weight' },
+  { mode: 'linear', label: 'Weight only' },
+];
 
 /** Per-exercise overload rule shown at the bottom of a template exercise card. */
-export function ProgressionPicker({ progression, increment, everyRuns, repMin, repMax, bodyweight, onToggle, onChangeRule, onChangeRange }: Props) {
-  const on = progression === 'auto';
+export function ProgressionPicker({ progression, increment, everyRuns, repMin, repMax, bodyweight, linkedWith, onChangeMode, onChangeRule, onChangeRange }: Props) {
+  const on = progression !== 'none';
+  const linear = progression === 'linear';
   const min = repMin ?? 8;
   const max = repMax ?? 12;
   // The range is written to the database and read back on the next render, and a quick second
@@ -47,24 +57,45 @@ export function ProgressionPicker({ progression, increment, everyRuns, repMin, r
     <View style={styles.wrap}>
       <View style={styles.headerRow}>
         <Text style={styles.label}>Progression</Text>
-        <Switch value={on} onValueChange={onToggle} trackColor={{ true: colors.accent }} accessibilityLabel="progression" />
+        <Switch value={on} onValueChange={(next) => onChangeMode(next ? 'auto' : 'none')} trackColor={{ true: colors.accent }} accessibilityLabel="progression" />
       </View>
 
       {on ? (
         <>
-          <Text style={styles.hint}>{describeAuto({ increment, everyRuns, repMin: min, repMax: max }, bodyweight)}</Text>
-
-          <View style={styles.row}>
-            <Text style={styles.rowLabel}>Reps</Text>
-            <MiniStepper value={min} onStep={stepMin} />
-            <Text style={styles.rowLabel}>to</Text>
-            <MiniStepper value={max} onStep={stepMax} />
+          <View style={styles.chips}>
+            {MODES.map(({ mode, label }) => {
+              const active = mode === progression;
+              return (
+                <Pressable
+                  key={mode}
+                  onPress={() => onChangeMode(mode)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  style={({ pressed }) => [styles.chip, active && styles.chipActive, pressed && styles.pressed]}
+                >
+                  <Text style={[styles.chipText, active && styles.chipTextActive]}>{label}</Text>
+                </Pressable>
+              );
+            })}
           </View>
+
+          <Text style={styles.hint}>
+            {linear ? describeLinear({ increment, everyRuns }) : describeAuto({ increment, everyRuns, repMin: min, repMax: max }, bodyweight)}
+          </Text>
+
+          {linear ? null : (
+            <View style={styles.row}>
+              <Text style={styles.rowLabel}>Reps</Text>
+              <MiniStepper value={min} onStep={stepMin} />
+              <Text style={styles.rowLabel}>to</Text>
+              <MiniStepper value={max} onStep={stepMax} />
+            </View>
+          )}
 
           <View style={styles.row}>
             <Text style={styles.rowLabel}>Add</Text>
             <KgInput value={increment} onChange={(n) => onChangeRule({ increment: n })} />
-            <Text style={styles.rowLabel}>kg at the top of the range</Text>
+            <Text style={styles.rowLabel}>{linear ? 'kg, reps stay the same' : 'kg at the top of the range'}</Text>
           </View>
 
           <View style={styles.row}>
@@ -84,6 +115,11 @@ export function ProgressionPicker({ progression, increment, everyRuns, repMin, r
       ) : (
         <Text style={styles.hint}>Targets only change when you edit them, or when you beat a set on the day.</Text>
       )}
+      {linkedWith ? (
+        <Text style={styles.hint}>
+          Linked with {linkedWith}: sets, targets and this rule are shared, and a good run in either one moves both. Unlink from the ⋯ menu.
+        </Text>
+      ) : null}
     </View>
   );
 }

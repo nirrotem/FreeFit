@@ -36,6 +36,7 @@ import {
 } from '../db/repo/templates';
 import { lastRunOf } from '../db/repo/variety';
 import { offerSwap } from '../components/swapMenu';
+import { linkMenuOptions, linkNote } from '../components/linkMenu';
 import { todayKey } from '../domain/dates';
 import { groupBySuperset } from '../domain/ordering';
 import type { RootScreenProps } from '../navigation/types';
@@ -85,6 +86,7 @@ export function TemplateEditorScreen({ navigation, route }: RootScreenProps<'Tem
         exercises.map((e) => ({ id: e.id, name: e.exerciseName, supersetGroup: e.supersetGroup })),
         tableSuperset('template_exercises'),
       ),
+      ...linkMenuOptions(ex.id, ex.exerciseName, ex.linkedWith),
       { label: 'Remove exercise', destructive: true, onPress: () => removeTemplateExercise(ex.id) },
     ]);
 
@@ -92,7 +94,15 @@ export function TemplateEditorScreen({ navigation, route }: RootScreenProps<'Tem
 
   /** One exercise. `drag` lifts its card: holding the name or any set does. */
   const card = (ex: TemplateExercise, flush: boolean, drag: () => void) => (
-    <ExerciseCard key={ex.id} title={ex.exerciseName} category={ex.category} onMenu={() => exerciseMenu(ex)} onLongPress={drag} flush={flush}>
+    <ExerciseCard
+      key={ex.id}
+      title={ex.exerciseName}
+      category={ex.category}
+      note={linkNote(ex.linkedWith)}
+      onMenu={() => exerciseMenu(ex)}
+      onLongPress={drag}
+      flush={flush}
+    >
       {ex.sets.map((set, setIndex) => (
         <SetRow
           key={set.id}
@@ -133,7 +143,8 @@ export function TemplateEditorScreen({ navigation, route }: RootScreenProps<'Tem
           repMin={ex.repMin}
           repMax={ex.repMax}
           bodyweight={ex.sets.length > 0 && ex.sets.every((s) => s.targetWeight === 0)}
-          onToggle={(on) => setProgression(ex.id, on ? 'auto' : 'none')}
+          linkedWith={ex.linkedWith}
+          onChangeMode={(mode) => setProgression(ex.id, mode)}
           onChangeRule={(rule) => setProgressionRule(ex.id, rule)}
           onChangeRange={(repMin, repMax) => setRepRange(ex.id, repMin, repMax)}
         />

@@ -5,7 +5,20 @@ import type { PlannedExercise } from '../../domain/progression';
 import type { Progression } from './templates';
 import { syncTarget } from '../../domain/setTargets';
 import { defaultTimed, type Measure } from '../../domain/measure';
-import { addTemplateSet, applyOutcome, dissolveLoneSupersets, insertTemplateExercise, removeTemplateExercise, removeTemplateSet, renumber, swapPosition, writeSwap } from './templates';
+import type { Run } from '../../domain/progressionCore';
+import {
+  addTemplateSet,
+  applyOutcome,
+  dissolveLoneSupersets,
+  insertTemplateExercise,
+  LINKED_WITH,
+  removeTemplateExercise,
+  removeTemplateSet,
+  renumber,
+  swapPosition,
+  syncLinkedFromSet,
+  writeSwap,
+} from './templates';
 
 export type Workout = {
   id: number;
@@ -48,6 +61,8 @@ export type WorkoutExercise = {
   repMax: number | null;
   /** The template exercise's variety interval (0 = off; null when ad-hoc). */
   varietyEvery: number | null;
+  /** Other templates whose copy of this exercise progresses with this one ("Push B"), null when not linked. */
+  linkedWith: string | null;
   sets: WorkoutSet[];
 };
 
@@ -70,7 +85,8 @@ export function getWorkoutExercises(workoutId: number): WorkoutExercise[] {
               we.from_template AS fromTemplate, we.template_exercise_id AS templateExerciseId,
               we.superset_group AS supersetGroup,
               te.progression, te.increment, te.every_runs AS everyRuns, te.rep_min AS repMin, te.rep_max AS repMax,
-              te.variety_every AS varietyEvery
+              te.variety_every AS varietyEvery,
+              ${LINKED_WITH} AS linkedWith
          FROM workout_exercises we
          JOIN exercises e ON e.id = we.exercise_id
          LEFT JOIN template_exercises te ON te.id = we.template_exercise_id
@@ -127,6 +143,34 @@ export function lastWorkoutsForTemplateBefore(templateId: number, date: string, 
     date,
     limit,
   );
+}
+
+/**
+ * Logged runs of one template exercise strictly before `date`, newest first, for progression to
+ * read when that row is linked with another (see `planTemplate`). Only rows that are still that
+ * exercise count: after a swap, the slot's old runs belong to the old exercise.
+ */
+export function runsOfTemplateExercise(templateExerciseId: number, exerciseId: number, date: string, limit = 12): Run[] {
+  const rows = db.getAllSync<{ weId: number; date: string; lockedAt: string | null }>(
+    `SELECT we.id AS weId, w.date, w.locked_at AS lockedAt
+       FROM workout_exercises we JOIN workouts w ON w.id = we.workout_id
+      WHERE we.template_exercise_id = ? AND we.exercise_id = ? AND w.template_id IS NOT NULL AND w.date < ?
+      ORDER BY w.date DESC LIMIT ?`,
+    templateExerciseId,
+    exerciseId,
+    date,
+    limit,
+  );
+  return rows.map((r) => ({
+    date: r.date,
+    lockedAt: r.lockedAt,
+    sets: db
+      .getAllSync<{ weight: number; reps: number; done: number; templateSetId: number | null }>(
+        'SELECT weight, reps, done, template_set_id AS templateSetId FROM sets WHERE workout_exercise_id = ? ORDER BY position',
+        r.weId,
+      )
+      .map((st) => ({ ...st, done: st.done === 1 })),
+  }));
 }
 
 /** Link a logged exercise (and its sets) to the template rows it should track from now on. */
@@ -481,6 +525,7 @@ export function updateSet(setId: number, values: { weight?: number; reps?: numbe
     // judge this run against these numbers rather than treating it as superseded.
     if (sync.write) {
       db.runSync('UPDATE template_sets SET target_weight = ?, target_reps = ? WHERE id = ?', sync.write.weight, sync.write.reps, row.templateSetId);
+      syncLinkedFromSet(row.templateSetId);
     }
     db.runSync(
       'UPDATE sets SET prior_target_weight = ?, prior_target_reps = ? WHERE id = ?',

@@ -2,6 +2,7 @@ import { db } from '..';
 import { notify } from '../live';
 import { parseCsvRecords, toCsv } from '../../domain/csv';
 import { activeScheduleId } from './schedules';
+import { dissolveLoneLinks } from './templates';
 import { measureFor } from '../../domain/measure';
 
 /**
@@ -43,6 +44,7 @@ const COLUMNS = [
   'two_sided',
   'value',
   'measure',
+  'link',
 ] as const;
 
 type Column = (typeof COLUMNS)[number];
@@ -106,8 +108,10 @@ function templateRows(): Row[] {
       rep_max: number | null;
       superset_group: number | null;
       variety_every: number;
+      link_group: number | null;
     }>(
-      `SELECT te.id, e.name, te.position, te.progression, te.increment, te.every_runs, te.rep_min, te.rep_max, te.superset_group, te.variety_every
+      `SELECT te.id, e.name, te.position, te.progression, te.increment, te.every_runs, te.rep_min, te.rep_max, te.superset_group, te.variety_every,
+              te.link_group
          FROM template_exercises te JOIN exercises e ON e.id = te.exercise_id
         WHERE te.template_id = ? ORDER BY te.position`,
       t.id,
@@ -126,6 +130,7 @@ function templateRows(): Row[] {
         rep_max: ex.rep_max,
         superset: ex.superset_group,
         variety_every: ex.variety_every,
+        link: ex.link_group,
       });
       for (const set of db.getAllSync<{ position: number; target_weight: number; target_reps: number }>(
         'SELECT position, target_weight, target_reps FROM template_sets WHERE template_exercise_id = ? ORDER BY position',
@@ -387,6 +392,13 @@ export function importCsv(text: string): ImportSummary {
       db.runSync('DELETE FROM template_exercises WHERE template_id = ?', id);
       summary.templates++;
     }
+    // Link groups are numbered afresh: the file's numbers may already be in use here.
+    const links = new Map<string, number>();
+    const linkFor = (value: string | undefined) => {
+      if (!value) return null;
+      if (!links.has(value)) links.set(value, db.getFirstSync<{ n: number }>('SELECT COALESCE(MAX(link_group), 0) + 1 AS n FROM template_exercises')!.n);
+      return links.get(value)!;
+    };
     for (const r of by('template_exercise')) {
       const t = planFor('templates', 'workout', r.parent, r.schedule);
       if (!t) {
@@ -394,12 +406,12 @@ export function importCsv(text: string): ImportSummary {
         continue;
       }
       db.runSync(
-        `INSERT INTO template_exercises (template_id, exercise_id, position, progression, increment, every_runs, rep_min, rep_max, superset_group, variety_every)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO template_exercises (template_id, exercise_id, position, progression, increment, every_runs, rep_min, rep_max, superset_group, variety_every, link_group)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         t.id,
         exerciseId(r.name, r.category || 'Back'),
         num(r.position),
-        r.progression === 'none' ? 'none' : 'auto',
+        r.progression === 'none' || r.progression === 'linear' ? r.progression : 'auto',
         num(r.increment, 2.5),
         num(r.every_runs, 1),
         r.rep_min === '' ? null : num(r.rep_min),
@@ -407,8 +419,11 @@ export function importCsv(text: string): ImportSummary {
         r.superset === '' ? null : num(r.superset),
         // Files from before per-exercise variety have no column: off.
         num(r.variety_every, 0),
+        // Files from before linked exercises have no column: not linked.
+        linkFor(r.link),
       );
     }
+    dissolveLoneLinks();
     for (const r of by('template_set')) {
       const te = db.getFirstSync<{ id: number }>(
         `SELECT te.id FROM template_exercises te

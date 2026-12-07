@@ -1,5 +1,6 @@
-import { getTemplate, getTemplateExercises, type TemplateExercise } from '../db/repo/templates';
-import { countRunsOfTemplate, getWorkoutExercises, lastWorkoutsForTemplateBefore } from '../db/repo/workouts';
+import { getTemplate, getTemplateExercises, linkPartners, linkedRowInfo, type TemplateExercise } from '../db/repo/templates';
+import { countRunsOfTemplate, getWorkoutExercises, lastWorkoutsForTemplateBefore, runsOfTemplateExercise } from '../db/repo/workouts';
+import { mergeLinkedRuns, type LinkedSource } from './linkedHistory';
 import { dueSwaps, type Swap } from '../db/repo/variety';
 import { rotateForRun } from './ordering';
 import { progressExercise, type Outcome, type Run } from './progressionCore';
@@ -26,15 +27,22 @@ export function planTemplate(templateId: number, date: string): PlannedExercise[
   const runs = lastWorkoutsForTemplateBefore(templateId, date).map((w) => ({ ...w, exercises: getWorkoutExercises(w.id) }));
 
   const planned = getTemplateExercises(templateId).map((te) => {
-    const history: Run[] = [];
+    const own: Run[] = [];
     for (const w of runs) {
       // Prefer the exact template row; fall back to exercise identity for rows logged before v6.
       // Matched on the exercise too: after a swap the slot's old runs belong to the old exercise.
       const we =
         w.exercises.find((e) => e.templateExerciseId === te.id && e.exerciseId === te.exerciseId) ??
         w.exercises.find((e) => e.fromTemplate && e.templateExerciseId === null && e.exerciseId === te.exerciseId);
-      if (we) history.push({ date: w.date, lockedAt: w.lockedAt, sets: we.sets.map((s) => ({ weight: s.weight, reps: s.reps, done: s.done, templateSetId: s.templateSetId })) });
+      if (we) own.push({ date: w.date, lockedAt: w.lockedAt, sets: we.sets.map((s) => ({ weight: s.weight, reps: s.reps, done: s.done, templateSetId: s.templateSetId })) });
     }
+    // A linked exercise reads its partners' runs as well (they hold the same targets), so a good
+    // bench on Push A moves Push B's bench too. Each row's runs count from when it joined.
+    const partners: LinkedSource[] = linkPartners(te.id).map((id) => {
+      const info = linkedRowInfo(id);
+      return { runs: runsOfTemplateExercise(id, te.exerciseId, date), setIds: info.setIds, linkedAt: info.linkedAt };
+    });
+    const history = mergeLinkedRuns({ runs: own, setIds: te.sets.map((s) => s.id), linkedAt: te.linkedAt }, partners);
     const outcome = progressExercise(
       te.sets.map((s) => ({ id: s.id, weight: s.targetWeight, reps: s.targetReps, updatedAt: s.updatedAt })),
       {

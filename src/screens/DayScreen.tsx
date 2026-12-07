@@ -36,6 +36,7 @@ import {
 } from '../db/repo/templates';
 import { lastRunOf, type Swap } from '../db/repo/variety';
 import { offerSwap } from '../components/swapMenu';
+import { linkMenuOptions, linkNote } from '../components/linkMenu';
 import {
   addSet,
   getWorkout,
@@ -52,7 +53,7 @@ import {
 import { chooseTemplateFor } from '../domain/chooseTemplate';
 import { suggestedTemplateForDate } from '../domain/cycle';
 import { formatDuration, todayKey } from '../domain/dates';
-import { describeAuto } from '../domain/progressionCore';
+import { describeRule } from '../domain/progressionCore';
 import { lockInSuggestion } from '../domain/lockIn';
 import { groupBySuperset, restKindFor, type RestKind } from '../domain/ordering';
 import { planTemplate, type PlannedExercise } from '../domain/progression';
@@ -207,6 +208,7 @@ export function DayScreen() {
         exercises.map((e) => ({ id: e.id, name: e.exerciseName, supersetGroup: e.supersetGroup })),
         tableSuperset('workout_exercises'),
       ),
+      ...linkMenuOptions(ex.templateExerciseId, ex.exerciseName, ex.linkedWith),
       { label: 'Remove exercise', destructive: true, onPress: () => removeWorkoutExercise(ex.id, true) },
     ]);
   };
@@ -251,6 +253,9 @@ export function DayScreen() {
           unlink: (id) => onPlanned(id, (ex) => unlinkSuperset('workout_exercises', ex.id)),
         },
       ),
+      // Linking is a change to the templates, not to today, so it needn't lock the day in. A slot
+      // about to swap is a different exercise from the one its template still holds: not yet.
+      ...(te.swap ? [] : linkMenuOptions(te.id, te.exerciseName, te.linkedWith)),
       { label: 'Remove exercise', destructive: true, onPress: () => onPlanned(te.id, (ex) => removeWorkoutExercise(ex.id, true)) },
     ]);
   };
@@ -272,6 +277,7 @@ export function DayScreen() {
         key={ex.id}
         title={ex.exerciseName}
         category={ex.category}
+        note={linkNote(ex.linkedWith)}
         allDone={ex.sets.length > 0 && ex.sets.every((s) => s.done)}
         onMenu={() => exerciseMenu(ex)}
         onLongPress={drag}
@@ -329,9 +335,10 @@ export function DayScreen() {
     // Progression counts reps; a timed exercise moves on when a set beats its time instead.
     if (ex.templateExerciseId === null || ex.progression === null || ex.measure === 'time') return null;
     const open = openProgression === ex.id;
-    const on = ex.progression === 'auto';
+    const on = ex.progression !== 'none';
     const increment = ex.increment ?? 2.5;
     const everyRuns = ex.everyRuns ?? 1;
+    const bodyweight = ex.sets.length > 0 && ex.sets.every((st) => st.weight === 0);
     return (
       <View>
         <Pressable
@@ -342,7 +349,7 @@ export function DayScreen() {
         >
           <Ionicons name={on ? 'trending-up' : 'remove'} size={16} color={on ? colors.green : colors.textMuted} />
           <Text style={styles.progressionLabel} numberOfLines={1}>
-            {on ? describeAuto({ increment, everyRuns, repMin: ex.repMin, repMax: ex.repMax }, ex.sets.every((st) => st.weight === 0)) : 'Progression off'}
+            {describeRule(ex.progression, { increment, everyRuns, repMin: ex.repMin, repMax: ex.repMax }, bodyweight) ?? 'Progression off'}
           </Text>
           <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={16} color={colors.textMuted} />
         </Pressable>
@@ -353,8 +360,9 @@ export function DayScreen() {
             everyRuns={everyRuns}
             repMin={ex.repMin}
             repMax={ex.repMax}
-            bodyweight={ex.sets.length > 0 && ex.sets.every((st) => st.weight === 0)}
-            onToggle={(next) => setProgression(ex.templateExerciseId!, next ? 'auto' : 'none')}
+            bodyweight={bodyweight}
+            linkedWith={ex.linkedWith}
+            onChangeMode={(mode) => setProgression(ex.templateExerciseId!, mode)}
             onChangeRule={(rule) => setProgressionRule(ex.templateExerciseId!, rule)}
             onChangeRange={(repMin, repMax) => setRepRange(ex.templateExerciseId!, repMin, repMax)}
           />
@@ -377,7 +385,7 @@ export function DayScreen() {
         category={te.category}
         badge={te.progressLabel}
         badgeTone={te.progressTone}
-        note={te.swap ? `Replaces ${te.swap.from}` : null}
+        note={te.swap ? `Replaces ${te.swap.from}` : linkNote(te.linkedWith)}
         faded={!flush}
         flush={flush}
         onMenu={() => plannedMenu(te)}
