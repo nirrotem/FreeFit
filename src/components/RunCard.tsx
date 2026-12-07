@@ -7,7 +7,7 @@ import { listRuns, runsOn } from '../db/repo/runs';
 import { addDays, fromDateKey, todayKey } from '../domain/dates';
 import { agoLabel } from '../domain/intervals';
 import { formatClock, formatKm, labelOf, rateOf, RECORDABLE, SPORTS, type Sport } from '../domain/run';
-import { readConnection, useIntervalsSyncing } from '../intervals/sync';
+import { readConnection, useIntervalsProgress, useIntervalsSyncing } from '../intervals/sync';
 import { activeMsAt, useRun } from '../run/tracker';
 import { setSelectedDate } from '../state/selectedDate';
 import { tipDone } from '../state/tips';
@@ -36,6 +36,7 @@ export function RunQuickStart({ date }: { date: string }) {
     return { run: km('run'), ride: km('ride'), cardio, any: all.length > 0, intervals: readConnection() };
   });
   const syncing = useIntervalsSyncing();
+  const progress = useIntervalsProgress();
 
   // The live card's clock; when idle, a slow tick keeps "Synced 5 min ago" honest.
   useEffect(() => {
@@ -70,7 +71,7 @@ export function RunQuickStart({ date }: { date: string }) {
     .join(' · ');
   // intervals.icu: how fresh the import is, or an offer to connect it.
   const icu = week.intervals;
-  const icuLabel = syncing ? 'Syncing…' : icu ? (icu.syncedAt ? `Synced ${agoLabel(icu.syncedAt, now)}` : 'intervals.icu') : 'intervals.icu';
+  const icuLabel = syncing ? (progress && progress.total > 0 ? `Importing ${progress.done}/${progress.total}` : 'Syncing…') : icu ? (icu.syncedAt ? `Synced ${agoLabel(icu.syncedAt, now)}` : 'intervals.icu') : 'intervals.icu';
 
   return (
     <TipTarget id="runStart" style={styles.wrap}>

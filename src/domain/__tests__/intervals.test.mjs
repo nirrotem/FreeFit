@@ -217,3 +217,28 @@ test('other cardio has no calorie formula of its own', () => {
   assert.equal(caloriesFor('cardio', 3000, 1_800_000, 70), null);
   assert.equal(caloriesFor('run', 5000, 1_500_000, 70), 350);
 });
+
+test('"All" reaches back to 2000; otherwise so many days before today', async () => {
+  const { importFrom, ALL_HISTORY_FROM } = await import('../intervals.ts');
+  assert.equal(importFrom(0, '2026-12-07'), ALL_HISTORY_FROM);
+  assert.equal(ALL_HISTORY_FROM, '2000-01-01');
+  assert.equal(importFrom(90, '2026-12-07'), '2026-09-08');
+  assert.equal(importFrom(365, '2026-03-01'), '2025-03-01');
+});
+
+test('years of history are asked for a year at a time, newest first, with no gaps or overlaps', async () => {
+  const { yearWindows } = await import('../intervals.ts');
+  assert.deepEqual(yearWindows('2026-12-01', '2026-12-08'), [['2026-12-01', '2026-12-08']], 'a week is one window');
+  const w = yearWindows('2000-01-01', '2026-12-08');
+  assert.equal(w[0][1], '2026-12-08', 'newest first');
+  assert.equal(w[w.length - 1][0], '2000-01-01', 'reaches the start exactly');
+  assert.ok(w.length >= 27 && w.length <= 28, `${w.length} windows`);
+  const day = (s) => Date.parse(`${s}T00:00:00Z`);
+  for (let i = 0; i < w.length; i++) {
+    const [o, n] = w[i];
+    assert.ok(o <= n, `window ${i} is in order`);
+    assert.ok((day(n) - day(o)) / 86_400_000 <= 364, `window ${i} is at most a year`);
+    if (i > 0) assert.equal((day(w[i - 1][0]) - day(n)) / 86_400_000, 1, `window ${i} ends the day before the next one starts`);
+  }
+  assert.deepEqual(yearWindows('2026-12-08', '2026-12-01'), [], 'an empty range asks for nothing');
+});

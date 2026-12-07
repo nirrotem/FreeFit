@@ -17,6 +17,7 @@ import {
   setFromDays,
   setOtherCardio,
   syncNow,
+  useIntervalsProgress,
   useIntervalsSyncing,
   type SyncResult,
 } from '../intervals/sync';
@@ -41,6 +42,10 @@ function describe(r: SyncResult | null): string | null {
 export function IntervalsScreen({ navigation }: RootScreenProps<'Intervals'>) {
   const { conn, count } = useLiveQuery(() => ({ conn: readConnection(), count: importedCount() }));
   const syncing = useIntervalsSyncing();
+  const progress = useIntervalsProgress();
+  // "Importing 120 of 640…" once the sync knows how many are new; a plain "Syncing…" before.
+  const syncingLabel = progress && progress.total > 0 ? `Importing ${progress.done} of ${progress.total}…` : 'Syncing…';
+  const longImport = syncing && !!progress && progress.total > 20;
   const [athlete, setAthlete] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [fromDays, setFrom] = useState<number>(DEFAULT_FROM_DAYS);
@@ -126,16 +131,22 @@ export function IntervalsScreen({ navigation }: RootScreenProps<'Intervals'>) {
                   {syncing ? <ActivityIndicator color={colors.accent} /> : <Ionicons name={conn.last?.error ? 'alert-circle' : 'sync'} size={16} color={conn.last?.error ? colors.red : colors.textMuted} />}
                   <Text style={[styles.statusText, !syncing && conn.last?.error ? styles.errorText : null]}>
                     {syncing
-                      ? 'Syncing…'
+                      ? syncingLabel
                       : conn.syncedAt
                         ? `Synced ${agoLabel(conn.syncedAt)}${describe(conn.last) && !conn.last?.error ? ` · ${describe(conn.last)}` : ''}`
                         : (describe(conn.last) ?? 'Not synced yet')}
                   </Text>
                 </View>
                 {!syncing && conn.last?.error && conn.syncedAt ? <Text style={styles.errorText}>{conn.last.error}</Text> : null}
+                {longImport ? (
+                  <Text style={styles.note}>
+                    Your history is coming in, newest first, and shows on the Cardio tab as it arrives. The screen stays on until it's done; if the app is
+                    closed half-way, the next sync carries on where it stopped.
+                  </Text>
+                ) : null}
               </View>
 
-              <PrimaryButton label={syncing ? 'Syncing…' : 'Sync now'} icon="cloud-download-outline" onPress={doSync} />
+              <PrimaryButton label={syncing ? syncingLabel : 'Sync now'} icon="cloud-download-outline" onPress={doSync} />
               <Text style={styles.hint}>It also syncs by itself whenever you open the app, at most every 15 minutes.</Text>
 
               {conn.last && conn.last.unavailable > 0 ? (
@@ -148,7 +159,7 @@ export function IntervalsScreen({ navigation }: RootScreenProps<'Intervals'>) {
                 </View>
               ) : null}
 
-              <Text style={styles.section}>Import from the last</Text>
+              <Text style={styles.section}>How far back</Text>
               {fromChips(conn.fromDays, setFromDays)}
               {otherRow(conn.otherCardio, setOtherCardio)}
 
@@ -211,7 +222,7 @@ export function IntervalsScreen({ navigation }: RootScreenProps<'Intervals'>) {
               />
               <Text style={styles.hint}>The key is kept in this phone's keychain and only ever sent to intervals.icu.</Text>
 
-              <Text style={styles.section}>Import from the last</Text>
+              <Text style={styles.section}>How far back</Text>
               {fromChips(fromDays, setFrom)}
               {otherRow(other, setOther)}
 
@@ -219,7 +230,7 @@ export function IntervalsScreen({ navigation }: RootScreenProps<'Intervals'>) {
               {busy ? (
                 <View style={styles.busy}>
                   <ActivityIndicator color={colors.accent} />
-                  <Text style={styles.statusText}>{syncing ? 'Importing your activities…' : 'Checking the key…'}</Text>
+                  <Text style={styles.statusText}>{syncing ? syncingLabel : 'Checking the key…'}</Text>
                 </View>
               ) : (
                 <PrimaryButton label="Connect" icon="link-outline" onPress={doConnect} />
