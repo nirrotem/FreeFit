@@ -1,5 +1,5 @@
 # Builds an installable Android APK of FreeFit on every push to main and publishes it as a
-# GitHub release. The newest one is always at:
+# GitHub release. Pull requests into main get the same build as a check, without publishing. The newest one is always at:
 #   https://github.com/nirrotem/FreeFit/releases/latest/download/FreeFit.apk
 #
 # No Expo account is needed: the native project is generated with `expo prebuild` and built with
@@ -10,6 +10,8 @@ name: Android APK
 
 on:
   push:
+    branches: [main]
+  pull_request:
     branches: [main]
   workflow_dispatch:
 
@@ -72,6 +74,7 @@ jobs:
           echo "::error title=Gradle build failed::$msg"
 
       - name: Publish
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
