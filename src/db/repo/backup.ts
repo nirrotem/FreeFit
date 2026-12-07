@@ -352,6 +352,8 @@ function clearPlansAndHistory() {
   ]) {
     db.runSync(`DELETE FROM ${table}`);
   }
+  // What finished workouts changed, kept to take a finish back: those days are gone.
+  db.runSync("DELETE FROM settings WHERE key LIKE 'finished:%'");
 }
 
 type PlanKind = 'workout' | 'stretch' | 'hiit';
@@ -636,9 +638,15 @@ export function importCsv(text: string, options: ImportOptions = {}): ImportSumm
       t.items?.add(key(r.name));
     }
 
+    const here = (name: string) => db.getFirstSync<{ value: string }>('SELECT value FROM settings WHERE key = ?', name)?.value ?? '';
     for (const r of by('setting')) {
       if (isPhoneSetting(r.name)) continue;
-      db.runSync('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', r.name, r.value);
+      let value = r.value;
+      // The first-run tips: what was answered on this phone stands. A backup can add the tips it
+      // has seen, or turn them off, but never brings back a tour that was turned down here.
+      if (r.name === 'tips_seen') value = [...new Set([...here(r.name).split(','), ...value.split(',')].filter(Boolean))].join(',');
+      if (r.name === 'tips_off' || r.name === 'tips_asked') value = here(r.name) === 'yes' || value === 'yes' ? 'yes' : 'no';
+      db.runSync('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', r.name, value);
     }
 
     // --- history: a day that is already logged is left exactly as it is
