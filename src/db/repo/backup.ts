@@ -67,8 +67,11 @@ function rowsToCsv(rows: Row[]): string {
 function templateRows(): Row[] {
   const rows: Row[] = [];
 
-  for (const e of db.getAllSync<{ name: string; category: string; measure: string }>('SELECT name, category, measure FROM exercises ORDER BY name')) {
-    rows.push({ record: 'exercise', name: e.name, category: e.category, measure: e.measure });
+  for (const e of db.getAllSync<{ name: string; category: string; measure: string; rest_seconds: number | null }>(
+    'SELECT name, category, measure, rest_seconds FROM exercises ORDER BY name',
+  )) {
+    // `rest` is the exercise's own rest between sets; empty = the timer's default.
+    rows.push({ record: 'exercise', name: e.name, category: e.category, measure: e.measure, rest: e.rest_seconds });
   }
   for (const st of db.getAllSync<{ name: string; area: string; two_sided: number; default_seconds: number; default_reps: number }>(
     'SELECT name, area, two_sided, default_seconds, default_reps FROM stretches ORDER BY name',
@@ -298,6 +301,9 @@ export function importCsv(text: string): ImportSummary {
       const id = exerciseId(r.name, r.category || 'Back');
       // Files from before timed exercises have no measure: the exercise keeps whatever it has.
       if (r.measure === 'time' || r.measure === 'reps') db.runSync('UPDATE exercises SET measure = ? WHERE id = ?', r.measure, id);
+      // Merges like everything else: a file without a rest (older, or on the default) leaves the exercise's own.
+      const rest = num(r.rest, 0);
+      if (rest > 0) db.runSync('UPDATE exercises SET rest_seconds = ? WHERE id = ?', Math.max(5, Math.round(rest)), id);
     }
     for (const r of by('stretch')) {
       const id = stretchId(r.name);

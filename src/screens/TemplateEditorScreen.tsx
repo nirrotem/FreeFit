@@ -15,6 +15,7 @@ import { ScreenHeader } from '../components/ScreenHeader';
 import { SetRow } from '../components/SetRow';
 import { SupersetGroup } from '../components/SupersetGroup';
 import { supersetMenuOptions, tableSuperset } from '../components/supersetMenu';
+import { restMenuOption, restNote } from '../components/restMenu';
 import { useLiveQuery } from '../db/live';
 import {
   addTemplateSet,
@@ -80,6 +81,7 @@ export function TemplateEditorScreen({ navigation, route }: RootScreenProps<'Tem
     showMenu(ex.exerciseName, [
       { label: 'Add set', onPress: () => addTemplateSet(ex.id) },
       { label: 'Swap for a similar one…', onPress: () => swap(ex) },
+      restMenuOption(ex, () => navigation.navigate('ExerciseForm', { exerciseId: ex.exerciseId })),
       ...supersetMenuOptions(
         { id: ex.id, name: ex.exerciseName, supersetGroup: ex.supersetGroup },
         exercises.map((e) => ({ id: e.id, name: e.exerciseName, supersetGroup: e.supersetGroup })),
@@ -92,7 +94,15 @@ export function TemplateEditorScreen({ navigation, route }: RootScreenProps<'Tem
 
   /** One exercise. `drag` lifts its card: holding the name or any set does. */
   const card = (ex: TemplateExercise, flush: boolean, drag: () => void) => (
-    <ExerciseCard key={ex.id} title={ex.exerciseName} category={ex.category} onMenu={() => exerciseMenu(ex)} onLongPress={drag} flush={flush}>
+    <ExerciseCard
+      key={ex.id}
+      title={ex.exerciseName}
+      category={ex.category}
+      note={restNote(ex.restSeconds)}
+      onMenu={() => exerciseMenu(ex)}
+      onLongPress={drag}
+      flush={flush}
+    >
       {ex.sets.map((set, setIndex) => (
         <SetRow
           key={set.id}

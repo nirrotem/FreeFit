@@ -19,9 +19,11 @@ import { ScreenHeader } from '../components/ScreenHeader';
 import { SetRow } from '../components/SetRow';
 import { SupersetGroup } from '../components/SupersetGroup';
 import { supersetMenuOptions, tableSuperset } from '../components/supersetMenu';
+import { restMenuOption, restNote } from '../components/restMenu';
 import { HeaderLeft } from '../components/HeaderLeft';
 import { TimerButton } from '../components/TimerButton';
 import { useLiveQuery } from '../db/live';
+import { getExerciseRest } from '../db/repo/exercises';
 import { getFinalSetRestSeconds, getRestSeconds, getSupersetRestSeconds } from '../db/repo/settings';
 import {
   linkSuperset,
@@ -54,7 +56,7 @@ import { suggestedTemplateForDate } from '../domain/cycle';
 import { formatDuration, todayKey } from '../domain/dates';
 import { describeAuto } from '../domain/progressionCore';
 import { lockInSuggestion } from '../domain/lockIn';
-import { groupBySuperset, restKindFor, type RestKind } from '../domain/ordering';
+import { groupBySuperset, restKindFor, restSecondsFor, type RestKind } from '../domain/ordering';
 import { planTemplate, type PlannedExercise } from '../domain/progression';
 import { useSelectedDate } from '../state/selectedDate';
 import { tipDone } from '../state/tips';
@@ -96,11 +98,20 @@ export function DayScreen() {
     );
   };
 
-  /** The last set of an exercise is followed by the walk to the next one; a superset by its partner. */
-  const startRest = (kind: RestKind) => {
-    if (kind === 'final') startTimer(getFinalSetRestSeconds(), { label: 'Rest', title: 'Next exercise', tag: 'final' });
-    else if (kind === 'superset') startTimer(getSupersetRestSeconds(), { label: 'Superset rest', title: 'Superset rest over', tag: 'superset' });
-    else startTimer(getRestSeconds());
+  /**
+   * The last set of an exercise is followed by the walk to the next one; a superset by its partner.
+   * `exerciseId` is the catalogue exercise just ticked: its own rest time, if it has one, sets the
+   * length (`restSecondsFor`), read fresh so a change made mid-workout counts from the next set.
+   */
+  const startRest = (kind: RestKind, exerciseId: number) => {
+    const seconds = restSecondsFor(kind, getExerciseRest(exerciseId), {
+      rest: getRestSeconds(),
+      superset: getSupersetRestSeconds(),
+      final: getFinalSetRestSeconds(),
+    });
+    if (kind === 'final') startTimer(seconds, { label: 'Rest', title: 'Next exercise', tag: 'final' });
+    else if (kind === 'superset') startTimer(seconds, { label: 'Superset rest', title: 'Superset rest over', tag: 'superset' });
+    else startTimer(seconds);
   };
 
   /** Ticking a set kicks off the rest timer; un-ticking one cancels it. */
@@ -112,7 +123,7 @@ export function DayScreen() {
     const after = exercises.map((e) =>
       e.id === ex.id ? { ...e, sets: e.sets.map((s) => (s.id === set.id ? { ...s, done: true } : s)) } : e,
     );
-    startRest(restKindFor(after, ex.id));
+    startRest(restKindFor(after, ex.id), ex.exerciseId);
   };
 
   /**
@@ -128,7 +139,7 @@ export function DayScreen() {
     if (!ex || ex.sets.find((st) => st.id === setId)?.done !== false) return;
     toggleSetDone(setId);
     const after = rows.map((e) => (e.id === ex.id ? { ...e, sets: e.sets.map((st) => (st.id === setId ? { ...st, done: true } : st)) } : e));
-    startRest(restKindFor(after, ex.id));
+    startRest(restKindFor(after, ex.id), ex.exerciseId);
   };
 
   /** ▶ on a timed set: count its time down, then tick it. Stopping early logs what was done. */
@@ -169,7 +180,7 @@ export function DayScreen() {
       supersetGroup: te.supersetGroup,
       sets: te.planned.map((_, j) => ({ done: i === exerciseIndex && j === setIndex })),
     }));
-    startRest(restKindFor(after, planned[exerciseIndex].id));
+    startRest(restKindFor(after, planned[exerciseIndex].id), planned[exerciseIndex].exerciseId);
   };
 
   /** Put the swap on the day's row and, when it came from a template, in the template's slot too. */
@@ -202,6 +213,7 @@ export function DayScreen() {
       { label: 'Add set', onPress: () => addSet(ex.id, true) },
       ...swapOption(ex),
       { label: 'Progress', onPress: () => navigation.navigate('Progress', { exerciseId: ex.exerciseId }) },
+      restMenuOption(ex, () => navigation.navigate('ExerciseForm', { exerciseId: ex.exerciseId })),
       ...supersetMenuOptions(
         { id: ex.id, name: ex.exerciseName, supersetGroup: ex.supersetGroup },
         exercises.map((e) => ({ id: e.id, name: e.exerciseName, supersetGroup: e.supersetGroup })),
@@ -238,6 +250,8 @@ export function DayScreen() {
           offerSwap(te, Math.max(0, ...te.planned.map((s) => s.weight)), (sw) => onPlanned(te.id, (ex) => applySwap(ex, sw))),
       },
       { label: 'Progress', onPress: () => navigation.navigate('Progress', { exerciseId: te.exerciseId }) },
+      // The rest belongs to the exercise, not to today, so setting it doesn't lock the day in.
+      restMenuOption(te, () => navigation.navigate('ExerciseForm', { exerciseId: te.exerciseId })),
       ...supersetMenuOptions(
         { id: te.id, name: te.exerciseName, supersetGroup: te.supersetGroup },
         planned.map((p) => ({ id: p.id, name: p.exerciseName, supersetGroup: p.supersetGroup })),
@@ -273,6 +287,7 @@ export function DayScreen() {
         title={ex.exerciseName}
         category={ex.category}
         allDone={ex.sets.length > 0 && ex.sets.every((s) => s.done)}
+        note={restNote(ex.restSeconds)}
         onMenu={() => exerciseMenu(ex)}
         onLongPress={drag}
         flush={flush}
@@ -377,7 +392,7 @@ export function DayScreen() {
         category={te.category}
         badge={te.progressLabel}
         badgeTone={te.progressTone}
-        note={te.swap ? `Replaces ${te.swap.from}` : null}
+        note={[te.swap ? `Replaces ${te.swap.from}` : null, restNote(te.restSeconds)].filter(Boolean).join(' · ') || null}
         faded={!flush}
         flush={flush}
         onMenu={() => plannedMenu(te)}

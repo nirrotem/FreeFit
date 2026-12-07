@@ -1,13 +1,16 @@
 import { useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { CategoryChips } from '../components/CategoryChips';
+import { DurationStepper } from '../components/DurationStepper';
 import { MuscleDetail } from '../components/MuscleDetail';
 import { IconButton } from '../components/IconButton';
 import { confirm } from '../components/menu';
 import { PrimaryButton } from '../components/PrimaryButton';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { createExercise, deleteExercise, getExercise, updateExercise } from '../db/repo/exercises';
+import { getRestSeconds } from '../db/repo/settings';
 import type { Category } from '../domain/categories';
+import { formatDuration } from '../domain/dates';
 import { measureFor, type Measure } from '../domain/measure';
 import type { RootScreenProps } from '../navigation/types';
 import { colors, radius, spacing } from '../theme';
@@ -17,6 +20,8 @@ const MEASURES: { value: Measure; label: string; hint: string }[] = [
   { value: 'time', label: 'Time', hint: 'Timed: each set is a length of time, with a clock you can start from the set.' },
 ];
 
+const REST_PRESETS = [60, 90, 120, 180, 240];
+
 export function ExerciseFormScreen({ navigation, route }: RootScreenProps<'ExerciseForm'>) {
   const { exerciseId } = route.params;
   const existing = exerciseId !== undefined ? getExercise(exerciseId) : null;
@@ -25,12 +30,15 @@ export function ExerciseFormScreen({ navigation, route }: RootScreenProps<'Exerc
   // Follows the name and category (Cardio and holds are timed) until it is picked by hand.
   const [chosen, setChosen] = useState<Measure | null>(existing?.measure ?? null);
   const measure = chosen ?? measureFor(name, category ?? '');
+  // Its own rest between sets, or null for the rest timer's default.
+  const defaultRest = getRestSeconds();
+  const [rest, setRest] = useState<number | null>(existing?.restSeconds ?? null);
 
   const save = () => {
     if (!name.trim()) return Alert.alert('Name required', 'Give the exercise a name.');
     if (!category) return Alert.alert('Category required', 'Pick a category for the exercise.');
-    if (existing) updateExercise(existing.id, name, category, measure);
-    else createExercise(name, category, measure);
+    if (existing) updateExercise(existing.id, name, category, measure, rest);
+    else createExercise(name, category, measure, rest);
     navigation.goBack();
   };
 
@@ -103,6 +111,36 @@ export function ExerciseFormScreen({ navigation, route }: RootScreenProps<'Exerc
           </View>
           <Text style={styles.hint}>{MEASURES.find((m) => m.value === measure)!.hint}</Text>
         </View>
+
+        <View style={styles.field}>
+          <Text style={styles.label}>Rest between sets</Text>
+          <View style={styles.segments}>
+            {[
+              { own: false, label: `Default (${formatDuration(defaultRest)})` },
+              { own: true, label: 'Own time' },
+            ].map((o) => {
+              const on = o.own === (rest !== null);
+              return (
+                <Pressable
+                  key={o.label}
+                  // Switching to its own time starts from the default, so a ± tap is a small change.
+                  onPress={() => setRest(o.own ? (rest ?? defaultRest) : null)}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: on }}
+                  style={[styles.segment, on && styles.segmentOn]}
+                >
+                  <Text style={[styles.segmentText, on && styles.segmentTextOn]}>{o.label}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <Text style={styles.hint}>
+            {rest === null
+              ? 'Uses the rest timer setting (hold the timer to change it).'
+              : 'Starts when you tick a set of this exercise, in every template. The last set takes the shorter of this and the final-set rest; a superset keeps the superset rest.'}
+          </Text>
+        </View>
+        {rest !== null ? <DurationStepper seconds={rest} onChange={setRest} step={15} presets={REST_PRESETS} /> : null}
 
         {/* Updates as you type, so renaming an exercise shows what it will be read as. */}
         <MuscleDetail name={name} category={category ?? undefined} />

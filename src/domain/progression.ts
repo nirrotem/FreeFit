@@ -1,3 +1,4 @@
+import { getExerciseRest } from '../db/repo/exercises';
 import { getTemplate, getTemplateExercises, type TemplateExercise } from '../db/repo/templates';
 import { countRunsOfTemplate, getWorkoutExercises, lastWorkoutsForTemplateBefore } from '../db/repo/workouts';
 import { dueSwaps, type Swap } from '../db/repo/variety';
@@ -66,6 +67,7 @@ export function planTemplate(templateId: number, date: string): PlannedExercise[
       exerciseName: swap.to.name,
       category: swap.to.category,
       measure: swap.to.measure,
+      restSeconds: getExerciseRest(swap.to.exerciseId),
       repMin: swap.repMin,
       repMax: swap.repMax,
       swap,
