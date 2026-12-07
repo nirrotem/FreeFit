@@ -525,6 +525,15 @@ const MIGRATIONS: (() => void)[] = [
   // v27: an exercise can have its own rest between sets (seconds). Null = the rest timer's
   // default, which is what every exercise had before.
   () => addColumn('exercises', 'rest_seconds', 'INTEGER'),
+
+  // v28: linked exercises. The same exercise in two (or more) templates can share one set of
+  // targets and one progression rule: rows with the same link_group are kept identical and each
+  // one's runs count for all of them. linked_at is when a row took over the group's numbers;
+  // its own runs before then were judged against other targets, so they no longer count.
+  () => {
+    addColumn('template_exercises', 'link_group', 'INTEGER');
+    addColumn('template_exercises', 'linked_at', 'TEXT');
+  },
 ];
 
 export function migrate() {

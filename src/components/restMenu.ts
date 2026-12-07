@@ -40,3 +40,8 @@ export function restMenuOption(ex: Subject, onCustom: () => void): MenuOption {
     },
   };
 }
+
+/** Several notes under an exercise's name on one line ("Linked with Push B · Rest 2:00"). */
+export function joinNotes(...notes: (string | null | undefined)[]): string | null {
+  return notes.filter(Boolean).join(' · ') || null;
+}

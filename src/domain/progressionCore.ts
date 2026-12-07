@@ -3,8 +3,11 @@
  * `planTemplate` (progression.ts) loads the data and hands it in.
  */
 
-/** 'auto' = double progression (the switch on a template exercise); 'none' = targets only change by hand. */
-export type Mode = 'auto' | 'none';
+/**
+ * 'auto' = double progression (reps up to the top of the range, then weight); 'linear' = weight
+ * only (+increment kg on each step, reps stay where they are); 'none' = targets only change by hand.
+ */
+export type Mode = 'auto' | 'linear' | 'none';
 
 export type TargetSet = {
   id: number;
@@ -106,6 +109,7 @@ export function progressExercise(targets: TargetSet[], rule: ExerciseRule, runs:
     return unchanged(targets, consumed ? 'applied' : 'none', null, 'muted');
   }
   const previous = usable[0];
+  const linear = rule.mode === 'linear';
 
   // --- auto: double progression -------------------------------------------------------------
   const baseMin = rule.repMin ?? 8;
@@ -114,7 +118,8 @@ export function progressExercise(targets: TargetSet[], rule: ExerciseRule, runs:
   // edits count: carried-forward overshoot from a run must not stretch the range permanently.)
   const repMax = Math.max(baseMax, ...targets.filter((t) => t.updatedAt).map((t) => t.reps));
   const repMin = Math.min(baseMin, repMax);
-  const range = { repMin, repMax };
+  // Weight-only has no rep range: the reps are whatever the targets say.
+  const range = linear ? null : { repMin, repMax };
 
   const ticked = previous.sets.filter((s) => s.done).length;
   if (ticked === 0) return { ...unchanged(targets, 'skipped', null, 'muted'), range };
@@ -134,7 +139,9 @@ export function progressExercise(targets: TargetSet[], rule: ExerciseRule, runs:
     }
     if (fails >= DELOAD_AFTER_FAILS) {
       const load = Math.max(...targets.map((t) => t.weight));
-      const byWeight = !bodyweightTargets && load > 0 && rule.increment / load < HEAVY_INCREMENT_SHARE;
+      // Weight-only keeps the reps fixed, so its step back is always a weight step (while there is
+      // weight to take off); double progression takes a rep instead when a kg step is a big share.
+      const byWeight = !bodyweightTargets && load > 0 && (linear || rule.increment / load < HEAVY_INCREMENT_SHARE);
       const sets = byWeight
         ? targets.map((t) => ({ id: t.id, weight: round(Math.max(0, t.weight - rule.increment)), reps: t.reps }))
         : targets.map((t) => ({ id: t.id, weight: t.weight, reps: Math.max(1, t.reps - 1) }));
@@ -170,6 +177,21 @@ export function progressExercise(targets: TargetSet[], rule: ExerciseRule, runs:
   // Bodyweight is judged on what was lifted: a 0 kg target done with a 5 kg belt is a weighted lift.
   const bodyweight = base.every((b) => b.weight === 0);
 
+  // --- linear: weight only ------------------------------------------------------------------
+  // Every step adds the kg step to each set and leaves the reps exactly where the targets have them.
+  if (linear) {
+    if (rule.increment <= 0) return { ...unchanged(targets, 'hold', null, 'muted'), range, from: previous.date };
+    return {
+      kind: 'weight',
+      sets: base.map((b, i) => ({ id: b.id, weight: round(b.weight + rule.increment), reps: targets[i].reps })),
+      range,
+      label: `+${fmtKg(rule.increment)}`,
+      tone: 'up',
+      from: previous.date,
+      changes: true,
+    };
+  }
+
   const allAtMax = base.every((b) => b.reps >= repMax);
   if (!allAtMax) {
     return {
@@ -194,6 +216,24 @@ export function progressExercise(targets: TargetSet[], rule: ExerciseRule, runs:
     from: previous.date,
     changes: true,
   };
+}
+
+/** Human sentence for the weight-only rule. */
+export function describeLinear(rule: { increment: number; everyRuns: number }): string {
+  const every = Math.max(1, Math.round(rule.everyRuns));
+  const when = every === 1 ? 'each good run' : `every ${every} good runs`;
+  return `+${round(rule.increment)} kg ${when}, same reps.`;
+}
+
+/** The one-line summary of whichever rule is on (null when progression is off). */
+export function describeRule(
+  mode: Mode,
+  rule: { increment: number; everyRuns: number; repMin: number | null; repMax: number | null },
+  bodyweight: boolean,
+): string | null {
+  if (mode === 'linear') return describeLinear(rule);
+  if (mode === 'auto') return describeAuto(rule, bodyweight);
+  return null;
 }
 
 /** Human sentence for the picker, computed from the current rule and targets. */
