@@ -61,6 +61,17 @@ export function LandingScreen() {
           <Text style={styles.beginText}>Begin</Text>
           <Ionicons name="arrow-forward" size={20} color={colors.text} />
         </Pressable>
+
+        {/* Coming from another phone (or another copy of FreeFit): bring the backup in instead of setting up. */}
+        <Pressable
+          onPress={() => navigation.navigate('Data', { restore: true })}
+          accessibilityRole="button"
+          hitSlop={8}
+          style={({ pressed }) => [styles.restore, pressed && styles.pressed]}
+        >
+          <Ionicons name="download-outline" size={18} color="rgba(255,255,255,0.78)" />
+          <Text style={styles.restoreText}>I have a backup</Text>
+        </Pressable>
       </Animated.View>
     </View>
   );
@@ -86,5 +97,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.xs,
   },
   beginText: { color: colors.text, fontSize: 19, fontWeight: '700' },
+  restore: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs, marginTop: -spacing.sm },
+  restoreText: { color: 'rgba(255,255,255,0.78)', fontSize: 16, fontWeight: '600' },
   pressed: { opacity: 0.8 },
 });

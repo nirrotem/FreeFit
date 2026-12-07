@@ -12,7 +12,7 @@ import { DEFAULT_VARIETY, rotatable } from '../../domain/planner';
 import { addHiitTemplateItem, createHiitTemplate } from './hiit';
 import { createSchedule, uniqueScheduleName } from './schedules';
 import { addStretchTemplateItem, createStretchTemplate, updateStretchTemplateItem } from './stretches';
-import { createTemplate, insertTemplateExercise, setProgressionRule, setRepRange } from './templates';
+import { createTemplate, insertTemplateExercise, writeProgressionRule, writeRepRange } from './templates';
 
 /**
  * The bridge between the pure planner and the database: it hands the planner the catalogues it
@@ -75,8 +75,9 @@ export function applyWorkoutPlan(plan: PlanTemplate[], scheduleName = 'My plan')
         const { id } = insertTemplateExercise(templateId, exerciseId, sets);
         // A hold is timed and has no progression; anything counted starts from the generated rule.
         if (ex.timed) continue;
-        setProgressionRule(id, { increment: ex.increment, everyRuns: 1 });
-        setRepRange(id, ex.repMin, ex.repMax);
+        // Already inside this transaction: the write-only forms, since SQLite can't nest one.
+        writeProgressionRule(id, { increment: ex.increment, everyRuns: 1 });
+        writeRepRange(id, ex.repMin, ex.repMax);
       }
       // Generated plans keep their accessories fresh by default: each one swaps for a close
       // variation every few sessions; the main lifts and holds stay put (see planner.ts, "variety").
