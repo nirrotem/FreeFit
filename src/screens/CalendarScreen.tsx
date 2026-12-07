@@ -32,8 +32,9 @@ const EMPTY: Record<CalendarKind, string> = { workout: 'No workout logged', stre
 const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /**
- * One tab's month view. Tapping a day previews what that tab logged there (template name and
- * items); "Go to day" then opens it on the day screen.
+ * The month view. It shows everything logged (workouts, stretching and cardio, imported runs
+ * included); the title narrows it. Tapping a day previews what was logged there (template name
+ * and items); "Go to day" then opens it on the day screen.
  */
 export function CalendarScreen({ navigation, route }: RootScreenProps<'Calendar'>) {
   const { kind } = route.params;
@@ -47,19 +48,21 @@ export function CalendarScreen({ navigation, route }: RootScreenProps<'Calendar'
     setPicked(date);
     requestAnimationFrame(() => scroller.current?.scrollTo({ y: Math.max(0, previewY.current - 80), animated: true }));
   };
-  // The tab it was opened from is shown to start with; the title adds the others.
-  const [kinds, setKinds] = useState<CalendarKind[]>([kind]);
+  // Everything is shown to start with; the title narrows it down.
+  const [kinds, setKinds] = useState<CalendarKind[]>([...KINDS]);
+  // The day's preview lists the tab it was opened from first.
+  const order = [kind, ...KINDS.filter((k) => k !== kind)];
   const [{ year, month }, setMonth] = useState(monthKey(selected));
   const { markers, previews } = useLiveQuery(
     () => ({
       markers: getMonthMarkers(year, month),
-      previews: KINDS.filter((k) => kinds.includes(k)).map((k) => ({ kind: k, preview: getDayPreview(k, picked) })),
+      previews: order.filter((k) => kinds.includes(k)).map((k) => ({ kind: k, preview: getDayPreview(k, picked) })),
     }),
-    [year, month, kinds.join(), picked],
+    [year, month, kinds.join(), picked, kind],
   );
   const shown = previews.filter((p) => p.preview !== null) as { kind: CalendarKind; preview: DayPreview }[];
 
-  /** The title is a picker: tick the other kinds to see them on the same days. */
+  /** The title is a picker: untick a kind to hide it, or tick it again to bring it back. */
   const pickKinds = () => {
     tipDone('calendarKinds');
     showMenu('Show on the calendar', [
