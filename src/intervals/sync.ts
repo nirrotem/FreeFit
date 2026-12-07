@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { notify } from '../db/live';
 import { getSetting, setSetting } from '../db/repo/settings';
 import { deleteImportedRuns, knownImports, upsertImportedRun } from '../db/repo/runs';
@@ -10,6 +11,7 @@ import {
   API_BASE,
   authHeader,
   hrSeries,
+  importFrom,
   isUnavailable,
   movingClock,
   normaliseAthleteId,
@@ -18,7 +20,9 @@ import {
   splitsFromStreams,
   summaryFromActivity,
   syncOldest,
+  yearWindows,
   type IcuActivity,
+  type ImportedSummary,
 } from '../domain/intervals';
 
 /**
@@ -36,13 +40,17 @@ const OTHER = 'intervals_other_cardio';
 const SYNCED_AT = 'intervals_synced_at';
 const LAST = 'intervals_last_result';
 
-/** How far back the first import reaches, in days. */
+/** How far back the import reaches, in days; 0 is everything intervals.icu has. */
 export const FROM_CHOICES = [
   { days: 30, label: '30 days' },
   { days: 90, label: '90 days' },
   { days: 365, label: '1 year' },
+  { days: 0, label: 'All' },
 ] as const;
-export const DEFAULT_FROM_DAYS = 90;
+export const DEFAULT_FROM_DAYS = 0;
+
+/** A long import keeps the screen on, so the phone doesn't sleep and pause it half-way. */
+const KEEP_AWAKE_TAG = 'intervals-import';
 
 /** Don't sync on its own more often than this. */
 const AUTO_EVERY_MS = 15 * 60_000;
@@ -75,35 +83,50 @@ export function readConnection(): Connection | null {
   } catch {
     last = null;
   }
-  const days = Number(getSetting(FROM_DAYS));
+  const rawDays = getSetting(FROM_DAYS);
+  const days = rawDays === null ? NaN : Number(rawDays);
   const synced = Number(getSetting(SYNCED_AT));
   return {
     athleteId,
     athleteName: getSetting(ATHLETE_NAME) || null,
-    fromDays: Number.isFinite(days) && days > 0 ? days : DEFAULT_FROM_DAYS,
+    fromDays: Number.isFinite(days) && days >= 0 ? days : DEFAULT_FROM_DAYS,
     otherCardio: getSetting(OTHER) !== 'off',
     syncedAt: Number.isFinite(synced) && synced > 0 ? synced : null,
     last,
   };
 }
 
-// --- whether a sync is running, for the screens ---------------------------------------------------
+// --- whether a sync is running, and how far it has got, for the screens -------------------------
+
+/** New activities brought in so far, of how many this sync found (null until it knows). */
+export type SyncProgress = { done: number; total: number };
 
 let syncing = false;
+let progress: SyncProgress | null = null;
 const listeners = new Set<() => void>();
+const emit = () => listeners.forEach((l) => l());
 const setSyncing = (on: boolean) => {
   syncing = on;
-  listeners.forEach((l) => l());
+  progress = null;
+  emit();
+};
+const setProgress = (done: number, total: number) => {
+  progress = { done, total };
+  emit();
+};
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => {
+    listeners.delete(l);
+  };
 };
 
 export function useIntervalsSyncing(): boolean {
-  return useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
-    () => syncing,
-  );
+  return useSyncExternalStore(subscribe, () => syncing);
+}
+
+export function useIntervalsProgress(): SyncProgress | null {
+  return useSyncExternalStore(subscribe, () => progress);
 }
 
 // --- the API --------------------------------------------------------------------------------------
@@ -149,7 +172,7 @@ export async function connect(athleteText: string, apiKey: string, fromDays: num
   await SecureStore.setItemAsync(KEY_STORE, key);
   setSetting(ATHLETE_NAME, athlete?.name?.trim() || '');
   setSetting(FROM_DAYS, String(fromDays));
-  setSetting(FROM, addDays(todayKey(), -fromDays));
+  setSetting(FROM, importFrom(fromDays, todayKey()));
   setSetting(OTHER, otherCardio ? 'on' : 'off');
   db.runSync('DELETE FROM settings WHERE key IN (?, ?)', SYNCED_AT, LAST);
   // Last, because it is what makes the app consider itself connected.
@@ -164,10 +187,10 @@ export async function disconnect(removeImported: boolean) {
   notify();
 }
 
-/** Reach further back (or less far): the next sync starts again from there. */
+/** Reach further back (or less far, or everything): the next sync starts again from there. */
 export function setFromDays(days: number) {
   setSetting(FROM_DAYS, String(days));
-  setSetting(FROM, addDays(todayKey(), -days));
+  setSetting(FROM, importFrom(days, todayKey()));
   db.runSync('DELETE FROM settings WHERE key = ?', SYNCED_AT);
   notify();
 }
@@ -181,10 +204,17 @@ export function setOtherCardio(on: boolean) {
 }
 
 /**
- * Fetch what's new (and what changed) since the last sync. New activities bring their streams
- * for the route, splits and heart-rate chart; one whose streams fail still comes in with its
- * summary. Throws an IntervalsError when nothing could be fetched; the outcome is also stored
- * for the settings screen either way.
+ * Fetch what's new (and what changed) since the last sync. The first sync reaches back as far as
+ * was chosen, all of it if "All", a year at a time; after that each one looks back a week. New
+ * activities bring their streams for the route, splits and heart-rate chart, newest first, and
+ * show up as they arrive. One whose streams fail still comes in with its summary.
+ *
+ * A long import that is cut short (the app closed, the network gone, intervals.icu asking us to
+ * slow down) loses nothing: what came in stays, the sync isn't marked done, and the next one
+ * lists the same range again and fetches only what is still missing.
+ *
+ * Throws an IntervalsError when it couldn't finish; the outcome is stored for the settings
+ * screen either way.
  */
 export async function syncNow(): Promise<SyncResult> {
   const conn = readConnection();
@@ -192,32 +222,52 @@ export async function syncNow(): Promise<SyncResult> {
   if (syncing) return conn.last ?? { at: Date.now(), added: 0, updated: 0, unavailable: 0 };
   setSyncing(true);
   const result: SyncResult = { at: Date.now(), added: 0, updated: 0, unavailable: 0 };
+  let awake = false;
   try {
     const key = await SecureStore.getItemAsync(KEY_STORE);
     if (!key) throw new IntervalsError('The API key is missing from this phone. Connect again.', 401);
-    const from = getSetting(FROM) ?? addDays(todayKey(), -conn.fromDays);
+    const from = getSetting(FROM) ?? importFrom(conn.fromDays, todayKey());
     const oldest = syncOldest(from, conn.syncedAt ? toDateKey(new Date(conn.syncedAt)) : null);
     const newest = addDays(todayKey(), 1);
     const athlete = encodeURIComponent(conn.athleteId);
-    const list = await get<IcuActivity[]>(`/athlete/${athlete}/activities?oldest=${oldest}&newest=${newest}`, key);
     const { have, skipped } = knownImports();
-    for (const a of Array.isArray(list) ? list : []) {
-      const id = String(a?.id ?? '');
-      if (!id || skipped.has(id)) continue;
-      if (isUnavailable(a)) {
-        result.unavailable++;
-        continue;
+
+    // First the lists, a year at a time: activities already here just get their summary
+    // refreshed, new ones are queued for their streams.
+    const fresh: ImportedSummary[] = [];
+    const queued = new Set<string>();
+    for (const [o, n] of yearWindows(oldest, newest)) {
+      const list = await get<IcuActivity[]>(`/athlete/${athlete}/activities?oldest=${o}&newest=${n}`, key);
+      for (const a of Array.isArray(list) ? list : []) {
+        const id = String(a?.id ?? '');
+        if (!id || skipped.has(id) || queued.has(id)) continue;
+        if (isUnavailable(a)) {
+          result.unavailable++;
+          continue;
+        }
+        const summary = summaryFromActivity(a);
+        if (!summary || (summary.sport === 'cardio' && !conn.otherCardio)) continue;
+        if (have.has(id)) {
+          upsertImportedRun(summary);
+          result.updated++;
+          continue;
+        }
+        queued.add(id);
+        fresh.push(summary);
       }
-      const summary = summaryFromActivity(a);
-      if (!summary || (summary.sport === 'cardio' && !conn.otherCardio)) continue;
-      if (have.has(id)) {
-        upsertImportedRun(summary);
-        result.updated++;
-        continue;
-      }
+    }
+
+    // Then each new one with its streams, newest first, showing them as they come.
+    if (fresh.length > 20) {
+      awake = true;
+      activateKeepAwakeAsync(KEEP_AWAKE_TAG).catch(() => {});
+    }
+    fresh.sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1));
+    setProgress(0, fresh.length);
+    for (const summary of fresh) {
       let extra: Parameters<typeof upsertImportedRun>[1];
       try {
-        const raw = await get<unknown>(`/activity/${encodeURIComponent(id)}/streams.json?types=time,distance,latlng,heartrate,altitude`, key);
+        const raw = await get<unknown>(`/activity/${encodeURIComponent(summary.externalId)}/streams.json?types=time,distance,latlng,heartrate,altitude`, key);
         const streams = parseStreams(raw);
         const clock = movingClock(streams.time, streams.distance);
         extra = {
@@ -226,20 +276,23 @@ export async function syncNow(): Promise<SyncResult> {
           hrSeries: hrSeries(streams.time, streams.heartrate),
         };
       } catch (e) {
-        // The summary is worth having on its own; a later sync won't retry, but nothing is lost
-        // that the list didn't already give.
-        if (e instanceof IntervalsError && (e.status === 401 || e.status === 429)) throw e;
+        // A bad key or "slow down" stops the import (the next sync carries on from here); any
+        // other failure costs this one its map and charts, not its place in the history.
+        if (e instanceof IntervalsError && (e.status === 401 || e.status === 403 || e.status === 429)) throw e;
       }
       upsertImportedRun(summary, extra);
-      have.add(id);
       result.added++;
+      setProgress(result.added, fresh.length);
+      if (result.added % 10 === 0) notify();
     }
     setSetting(SYNCED_AT, String(result.at));
     return result;
   } catch (e) {
     result.error = e instanceof Error ? e.message : String(e);
+    if (result.added > 0) result.error += ` ${result.added} came in before it stopped; the next sync carries on.`;
     throw e;
   } finally {
+    if (awake) deactivateKeepAwake(KEEP_AWAKE_TAG).catch(() => {});
     setSetting(LAST, JSON.stringify(result));
     notify();
     setSyncing(false);

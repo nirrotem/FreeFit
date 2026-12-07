@@ -315,6 +315,38 @@ export function syncOldest(from: string, lastSyncedDay: string | null): string {
   return back > from ? back : from;
 }
 
+/** "Everything" reaches back to here: older than any watch history worth having. */
+export const ALL_HISTORY_FROM = '2000-01-01';
+
+/** The first day an import reaches back to: `days` before today, or everything when it is 0. */
+export function importFrom(days: number, today: string): string {
+  if (!(days > 0)) return ALL_HISTORY_FROM;
+  const d = new Date(`${today}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - days);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * A long range cut into windows of at most a year, newest first: years of history are asked
+ * for a year at a time rather than in one enormous answer, and the recent ones arrive first.
+ * Each window is [oldest, newest], inclusive, and they don't overlap.
+ */
+export function yearWindows(oldest: string, newest: string): [string, string][] {
+  const out: [string, string][] = [];
+  const day = (s: string) => new Date(`${s}T00:00:00Z`);
+  const key = (d: Date) => d.toISOString().slice(0, 10);
+  let end = day(newest);
+  const stop = day(oldest);
+  while (end >= stop) {
+    const start = new Date(end);
+    start.setUTCDate(start.getUTCDate() - 364);
+    out.push([key(start < stop ? stop : start), key(end)]);
+    end = new Date(start);
+    end.setUTCDate(end.getUTCDate() - 1);
+  }
+  return out;
+}
+
 /** "just now", "5 min ago", "3 h ago", "2 days ago". */
 export function agoLabel(ms: number, now = Date.now()): string {
   const s = Math.max(0, Math.round((now - ms) / 1000));
