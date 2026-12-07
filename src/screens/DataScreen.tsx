@@ -10,6 +10,7 @@ import { ScreenHeader } from '../components/ScreenHeader';
 import { useLiveQuery } from '../db/live';
 import { exportCounts, exportCsv, hasPlansOrHistory, importCsv, type ExportParts } from '../db/repo/backup';
 import { setOnboarded } from '../db/repo/settings';
+import { reloadTips } from '../state/tips';
 import { todayKey } from '../domain/dates';
 import type { RootScreenProps } from '../navigation/types';
 import { colors, radius, spacing } from '../theme';
@@ -50,6 +51,8 @@ export function DataScreen({ navigation, route }: RootScreenProps<'Data'>) {
     try {
       const text = await FileSystem.readAsStringAsync(picked.assets[0].uri, { encoding: FileSystem.EncodingType.UTF8 });
       const summary = importCsv(text, { replace });
+      // The file may carry which tips were seen: read them again rather than keep the old copy.
+      reloadTips();
       // From the welcome screen, a restored backup is the setup: straight on to the day.
       const done = fromWelcome && summary.templates + summary.routines + summary.days > 0;
       if (done) setOnboarded(true);

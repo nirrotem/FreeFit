@@ -4,6 +4,8 @@ import { parseCsvRecords, toCsv } from '../../domain/csv';
 import { activeScheduleId } from './schedules';
 import { dissolveLoneLinks } from './templates';
 import { measureFor } from '../../domain/measure';
+import { todayKey } from '../../domain/dates';
+import { finishWorkout } from '../../domain/finishWorkout';
 import { nameKey as key, planForDay, progressedFromRuns, targetSetOwners, varietyFromRuns } from '../../domain/restore';
 
 /**
@@ -65,11 +67,17 @@ const bool = (v: unknown) => (v ? '1' : '0');
 
 /**
  * Settings that belong to this phone rather than to the person: ids whose secret half sits in
- * this phone's keychain (Friends, intervals.icu) and a run still being recorded. Carried to
- * another install they'd claim a connection that has no key behind it, so they never travel.
+ * this phone's keychain (Friends, intervals.icu), a run still being recorded, and what a finished
+ * workout changed (kept by row id, which means nothing in another database). Carried to another
+ * install they'd point at things that aren't there, so they never travel.
  */
 const isPhoneSetting = (key: string) =>
-  key === 'seed_version' || key === 'social_id' || key === 'social_synced_at' || key === 'run_live' || key.startsWith('intervals_');
+  key === 'seed_version' ||
+  key === 'social_id' ||
+  key === 'social_synced_at' ||
+  key === 'run_live' ||
+  key.startsWith('intervals_') ||
+  key.startsWith('finished:');
 
 function rowsToCsv(rows: Row[]): string {
   return toCsv([[...COLUMNS], ...rows.map((r) => COLUMNS.map((c) => s(r[c])))]);
@@ -344,6 +352,8 @@ function clearPlansAndHistory() {
   ]) {
     db.runSync(`DELETE FROM ${table}`);
   }
+  // What finished workouts changed, kept to take a finish back: those days are gone.
+  db.runSync("DELETE FROM settings WHERE key LIKE 'finished:%'");
 }
 
 type PlanKind = 'workout' | 'stretch' | 'hiit';
@@ -376,6 +386,9 @@ export function importCsv(text: string, options: ImportOptions = {}): ImportSumm
     );
   const stretchId = (name: string) =>
     idByName('stretches', name, () => Number(db.runSync('INSERT INTO stretches (name, two_sided) VALUES (?, 0)', name).lastInsertRowId));
+
+  /** Each template's newest day from the file, finished once the import is in (see the end). */
+  const toFinish: string[] = [];
 
   db.withTransactionSync(() => {
     if (options.replace) clearPlansAndHistory();
@@ -625,9 +638,15 @@ export function importCsv(text: string, options: ImportOptions = {}): ImportSumm
       t.items?.add(key(r.name));
     }
 
+    const here = (name: string) => db.getFirstSync<{ value: string }>('SELECT value FROM settings WHERE key = ?', name)?.value ?? '';
     for (const r of by('setting')) {
       if (isPhoneSetting(r.name)) continue;
-      db.runSync('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', r.name, r.value);
+      let value = r.value;
+      // The first-run tips: what was answered on this phone stands. A backup can add the tips it
+      // has seen, or turn them off, but never brings back a tour that was turned down here.
+      if (r.name === 'tips_seen') value = [...new Set([...here(r.name).split(','), ...value.split(',')].filter(Boolean))].join(',');
+      if (r.name === 'tips_off' || r.name === 'tips_asked') value = here(r.name) === 'yes' || value === 'yes' ? 'yes' : 'no';
+      db.runSync('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', r.name, value);
     }
 
     // --- history: a day that is already logged is left exactly as it is
@@ -766,6 +785,22 @@ export function importCsv(text: string, options: ImportOptions = {}): ImportSumm
       db.runSync('UPDATE template_exercises SET variety_from = ? WHERE id = ?', varietyFrom, row.id);
     }
 
+    // A template's newest run is only applied when the next one starts, so until then the
+    // template would show that run's numbers rather than the next session's. Finishing that day,
+    // as the Finish workout button does, applies it now. It's done for every template the file
+    // rebuilt (a re-import resets their numbers too), when the day has something ticked (as the
+    // button asks) and isn't one logged here today, which may still be under way.
+    const today = todayKey();
+    for (const plan of filePlans.workout) {
+      const newest = db.getFirstSync<{ id: number; date: string }>('SELECT id, date FROM workouts WHERE template_id = ? ORDER BY date DESC LIMIT 1', plan.id);
+      if (!newest || (newest.date >= today && workoutIds.get(newest.date)?.id !== newest.id)) continue;
+      const ticked = db.getFirstSync(
+        'SELECT 1 FROM sets s JOIN workout_exercises we ON we.id = s.workout_exercise_id WHERE we.workout_id = ? AND s.done = 1 LIMIT 1',
+        newest.id,
+      );
+      if (ticked) toFinish.push(newest.date);
+    }
+
     const stretchDayIds = new Map<string, number>();
     const stretchedOn = doneOn('stretch_log');
     for (const r of by('stretch_day')) {
@@ -833,6 +868,8 @@ export function importCsv(text: string, options: ImportOptions = {}): ImportSumm
       );
     }
   });
+  // Its own transaction each, so after the import's rather than inside it.
+  for (const date of toFinish) finishWorkout(date);
   notify();
   return summary;
 }

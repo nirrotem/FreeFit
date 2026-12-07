@@ -3,7 +3,7 @@ import { ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Animated, Easing, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { FullWindowOverlay } from 'react-native-screens';
 import { isOnScreen, nextTip, placeTip, tipText, type Rect, type TipId } from '../domain/tips';
-import { currentTargets, skipTips, tipDone, useTips, WINDOW_SCOPE } from '../state/tips';
+import { chooseTips, currentTargets, skipTips, tipDone, useTips, WINDOW_SCOPE } from '../state/tips';
 import { colors, radius, spacing } from '../theme';
 import { useMenu } from './menu';
 import { TipScopeContext } from './TipTarget';
@@ -91,7 +91,7 @@ export function TipScope({ children }: { children: ReactNode }) {
 }
 
 function TipLayer({ scope, measure, area, wrap = (tip) => tip }: { scope: string; measure: Measure; area: Area; wrap?: (tip: ReactNode) => ReactNode }) {
-  const { seen, off } = useTips();
+  const { seen, off, asked } = useTips();
   const menu = useMenu();
   const [shown, setShown] = useState<{ id: TipId; rect: Rect } | null>(null);
   const candidate = useRef<{ id: TipId; since: number } | null>(null);
@@ -137,6 +137,29 @@ function TipLayer({ scope, measure, area, wrap = (tip) => tip }: { scope: string
   }, [seen, off, scope, measure, width, height, edges.top, edges.bottom]);
 
   if (!shown || menu) return null;
+
+  // Before the very first tip: ask whether they want the tour at all. Only over the main window;
+  // a sheet's tips wait for the answer.
+  if (!asked) {
+    if (scope !== WINDOW_SCOPE) return null;
+    const bubbleWidth = Math.min(BUBBLE_WIDTH + 40, width - 32);
+    return wrap(
+      <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+        <FadeIn key="ask" style={[styles.bubble, { left: (width - bubbleWidth) / 2, width: bubbleWidth, bottom: edges.bottom + spacing.lg }]}>
+          <Text style={styles.title}>Want a quick tour?</Text>
+          <Text style={styles.text}>A few tips will point out what the buttons do, one at a time. Changed your mind later? Show tips again is in the ⋯ menu of your templates.</Text>
+          <View style={styles.actions}>
+            <Pressable onPress={() => chooseTips(false)} hitSlop={10} accessibilityRole="button">
+              <Text style={styles.skip}>No thanks</Text>
+            </Pressable>
+            <Pressable onPress={() => chooseTips(true)} hitSlop={10} accessibilityRole="button" style={({ pressed }) => [styles.gotIt, pressed && styles.pressed]}>
+              <Text style={styles.gotItText}>Show me</Text>
+            </Pressable>
+          </View>
+        </FadeIn>
+      </View>,
+    );
+  }
 
   const { id, rect } = shown;
   const place = placeTip(rect, { width, height }, BUBBLE_WIDTH);
@@ -245,6 +268,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 6 },
     elevation: 12,
   },
+  title: { color: colors.text, fontSize: 17, fontWeight: '700' },
   text: { color: colors.text, fontSize: 15, lineHeight: 21 },
   actions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   skip: { color: colors.textMuted, fontSize: 14 },
