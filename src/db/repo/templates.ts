@@ -38,7 +38,7 @@ export type TemplateExercise = {
   category: Category;
   /** Counted or timed: a timed exercise's targets are seconds and it has no progression. */
   measure: Measure;
-  /** The exercise's own rest between sets (seconds); null = the rest timer's default. */
+  /** Rest between sets in this template (seconds), its own and nobody else's; null = the rest timer's default. */
   restSeconds: number | null;
   position: number;
   progression: Progression;
@@ -114,7 +114,7 @@ export function getTemplateExercises(templateId: number): TemplateExercise[] {
   const exercises = db
     .getAllSync<Omit<TemplateExercise, 'sets'>>(
       `SELECT te.id, te.exercise_id AS exerciseId, e.name AS exerciseName, e.category, e.measure,
-              e.rest_seconds AS restSeconds, te.position,
+              te.rest_seconds AS restSeconds, te.position,
               te.progression, te.increment, te.every_runs AS everyRuns, te.rep_min AS repMin, te.rep_max AS repMax,
               te.last_progressed_from AS lastProgressedFrom, te.superset_group AS supersetGroup,
               te.variety_every AS varietyEvery, te.variety_from AS varietyFrom, te.since, te.swapped_from AS swappedFrom,
@@ -170,6 +170,28 @@ export function setExerciseVariety(templateExerciseId: number, every: number) {
     templateExerciseId,
   );
   notify();
+}
+
+/** Shortest rest that can be set, matching the timer settings. */
+const MIN_REST = 5;
+
+/**
+ * Rest between sets for one exercise in one template (null = the rest timer's default). It is
+ * the template row's own on purpose: the same lift on a heavy day and a volume day wants
+ * different rests, so neither other templates nor linked partners (`syncLinked`) share it. It
+ * stays with the slot when variety swaps the exercise in it.
+ */
+export function setTemplateExerciseRest(templateExerciseId: number, seconds: number | null) {
+  const rest = seconds === null || !(seconds > 0) ? null : Math.max(MIN_REST, Math.round(seconds));
+  db.runSync('UPDATE template_exercises SET rest_seconds = ? WHERE id = ?', rest, templateExerciseId);
+  notify();
+}
+
+/** Read fresh at tick time, so a rest changed mid-workout applies to the very next set. */
+export function getTemplateExerciseRest(templateExerciseId: number): number | null {
+  return (
+    db.getFirstSync<{ rest: number | null }>('SELECT rest_seconds AS rest FROM template_exercises WHERE id = ?', templateExerciseId)?.rest ?? null
+  );
 }
 
 /**

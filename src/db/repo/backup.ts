@@ -88,11 +88,8 @@ function rowsToCsv(rows: Row[]): string {
 function templateRows(): Row[] {
   const rows: Row[] = [];
 
-  for (const e of db.getAllSync<{ name: string; category: string; measure: string; rest_seconds: number | null }>(
-    'SELECT name, category, measure, rest_seconds FROM exercises ORDER BY name',
-  )) {
-    // `rest` is the exercise's own rest between sets; empty = the timer's default.
-    rows.push({ record: 'exercise', name: e.name, category: e.category, measure: e.measure, rest: e.rest_seconds });
+  for (const e of db.getAllSync<{ name: string; category: string; measure: string }>('SELECT name, category, measure FROM exercises ORDER BY name')) {
+    rows.push({ record: 'exercise', name: e.name, category: e.category, measure: e.measure });
   }
   for (const st of db.getAllSync<{ name: string; area: string; two_sided: number; default_seconds: number; default_reps: number }>(
     'SELECT name, area, two_sided, default_seconds, default_reps FROM stretches ORDER BY name',
@@ -133,9 +130,10 @@ function templateRows(): Row[] {
       variety_from: number;
       link_group: number | null;
       last_progressed_from: string | null;
+      rest_seconds: number | null;
     }>(
       `SELECT te.id, e.name, te.position, te.progression, te.increment, te.every_runs, te.rep_min, te.rep_max, te.superset_group, te.variety_every,
-              te.variety_from, te.link_group, te.last_progressed_from
+              te.variety_from, te.link_group, te.last_progressed_from, te.rest_seconds
          FROM template_exercises te JOIN exercises e ON e.id = te.exercise_id
         WHERE te.template_id = ? ORDER BY te.position`,
       t.id,
@@ -155,6 +153,8 @@ function templateRows(): Row[] {
         superset: ex.superset_group,
         variety_every: ex.variety_every,
         link: ex.link_group,
+        // Its rest between sets in this template; empty = the timer's default.
+        rest: ex.rest_seconds,
         // Where progression and variety have got to, so a restore carries on rather than restarting.
         progressed_from: ex.last_progressed_from,
         variety_from: ex.variety_from,
@@ -406,10 +406,14 @@ export function importCsv(text: string, options: ImportOptions = {}): ImportSumm
       const id = exerciseId(r.name, r.category || 'Back');
       // Files from before timed exercises have no measure: the exercise keeps whatever it has.
       if (r.measure === 'time' || r.measure === 'reps') db.runSync('UPDATE exercises SET measure = ? WHERE id = ?', r.measure, id);
-      // Merges like everything else: a file without a rest (older, or on the default) leaves the exercise's own.
-      const rest = num(r.rest, 0);
-      if (rest > 0) db.runSync('UPDATE exercises SET rest_seconds = ? WHERE id = ?', Math.max(5, Math.round(rest)), id);
     }
+    // Files from the short while rest was kept per exercise carry it on the exercise row: it
+    // becomes the starting rest of that exercise's template rows, as migration v30 did.
+    const restOf = (v: string | undefined) => {
+      const n = num(v ?? '', 0);
+      return n > 0 ? Math.max(5, Math.round(n)) : null;
+    };
+    const legacyRest = new Map(by('exercise').map((r) => [key(r.name), restOf(r.rest)]));
     for (const r of by('stretch')) {
       const id = stretchId(r.name);
       db.runSync(
@@ -523,8 +527,8 @@ export function importCsv(text: string, options: ImportOptions = {}): ImportSumm
       const varietyEvery = num(r.variety_every, 0);
       const id = Number(
         db.runSync(
-          `INSERT INTO template_exercises (template_id, exercise_id, position, progression, increment, every_runs, rep_min, rep_max, superset_group, variety_every, link_group)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO template_exercises (template_id, exercise_id, position, progression, increment, every_runs, rep_min, rep_max, superset_group, variety_every, link_group, rest_seconds)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           t.id,
           exerciseId(r.name, r.category || 'Back'),
           num(r.position),
@@ -538,6 +542,8 @@ export function importCsv(text: string, options: ImportOptions = {}): ImportSumm
           varietyEvery,
           // Files from before linked exercises have no column: not linked.
           linkFor(r.link),
+          // Files from before rest per template row have none: the default (or the exercise's, above).
+          restOf(r.rest) ?? legacyRest.get(key(r.name)) ?? null,
         ).lastInsertRowId,
       );
       t.items?.add(key(r.name));
