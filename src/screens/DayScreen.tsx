@@ -19,13 +19,13 @@ import { ScreenHeader } from '../components/ScreenHeader';
 import { SetRow } from '../components/SetRow';
 import { SupersetGroup } from '../components/SupersetGroup';
 import { supersetMenuOptions, tableSuperset } from '../components/supersetMenu';
-import { joinNotes, restMenuOption, restNote } from '../components/restMenu';
+import { joinNotes, restMenuOptions, restNote } from '../components/restMenu';
 import { HeaderLeft } from '../components/HeaderLeft';
 import { TimerButton } from '../components/TimerButton';
 import { useLiveQuery } from '../db/live';
-import { getExerciseRest } from '../db/repo/exercises';
 import { getFinalSetRestSeconds, getRestSeconds, getSupersetRestSeconds } from '../db/repo/settings';
 import {
+  getTemplateExerciseRest,
   linkSuperset,
   listTemplates,
   setExerciseVariety,
@@ -122,11 +122,13 @@ export function DayScreen() {
 
   /**
    * The last set of an exercise is followed by the walk to the next one; a superset by its partner.
-   * `exerciseId` is the catalogue exercise just ticked: its own rest time, if it has one, sets the
-   * length (`restSecondsFor`), read fresh so a change made mid-workout counts from the next set.
+   * `templateExerciseId` is the template row behind the exercise just ticked: its rest in that
+   * workout, if it has one, sets the length (`restSecondsFor`). Read fresh, so a change made
+   * mid-workout counts from the next set. Ad-hoc exercises (no row) use the timer's defaults.
    */
-  const startRest = (kind: RestKind, exerciseId: number) => {
-    const seconds = restSecondsFor(kind, getExerciseRest(exerciseId), {
+  const startRest = (kind: RestKind, templateExerciseId: number | null) => {
+    const own = templateExerciseId === null ? null : getTemplateExerciseRest(templateExerciseId);
+    const seconds = restSecondsFor(kind, own, {
       rest: getRestSeconds(),
       superset: getSupersetRestSeconds(),
       final: getFinalSetRestSeconds(),
@@ -145,7 +147,7 @@ export function DayScreen() {
     const after = exercises.map((e) =>
       e.id === ex.id ? { ...e, sets: e.sets.map((s) => (s.id === set.id ? { ...s, done: true } : s)) } : e,
     );
-    startRest(restKindFor(after, ex.id), ex.exerciseId);
+    startRest(restKindFor(after, ex.id), ex.templateExerciseId);
   };
 
   /**
@@ -161,7 +163,7 @@ export function DayScreen() {
     if (!ex || ex.sets.find((st) => st.id === setId)?.done !== false) return;
     toggleSetDone(setId);
     const after = rows.map((e) => (e.id === ex.id ? { ...e, sets: e.sets.map((st) => (st.id === setId ? { ...st, done: true } : st)) } : e));
-    startRest(restKindFor(after, ex.id), ex.exerciseId);
+    startRest(restKindFor(after, ex.id), ex.templateExerciseId);
   };
 
   /** ▶ on a timed set: count its time down, then tick it. Stopping early logs what was done. */
@@ -202,7 +204,7 @@ export function DayScreen() {
       supersetGroup: te.supersetGroup,
       sets: te.planned.map((_, j) => ({ done: i === exerciseIndex && j === setIndex })),
     }));
-    startRest(restKindFor(after, planned[exerciseIndex].id), planned[exerciseIndex].exerciseId);
+    startRest(restKindFor(after, planned[exerciseIndex].id), planned[exerciseIndex].id);
   };
 
   /** Put the swap on the day's row and, when it came from a template, in the template's slot too. */
@@ -235,7 +237,7 @@ export function DayScreen() {
       { label: 'Add set', onPress: () => addSet(ex.id, true) },
       ...swapOption(ex),
       { label: 'Progress', onPress: () => navigation.navigate('Progress', { exerciseId: ex.exerciseId }) },
-      restMenuOption(ex, () => navigation.navigate('ExerciseForm', { exerciseId: ex.exerciseId })),
+      ...restMenuOptions(ex),
       ...supersetMenuOptions(
         { id: ex.id, name: ex.exerciseName, supersetGroup: ex.supersetGroup },
         exercises.map((e) => ({ id: e.id, name: e.exerciseName, supersetGroup: e.supersetGroup })),
@@ -273,8 +275,8 @@ export function DayScreen() {
           offerSwap(te, Math.max(0, ...te.planned.map((s) => s.weight)), (sw) => onPlanned(te.id, (ex) => applySwap(ex, sw))),
       },
       { label: 'Progress', onPress: () => navigation.navigate('Progress', { exerciseId: te.exerciseId }) },
-      // The rest belongs to the exercise, not to today, so setting it doesn't lock the day in.
-      restMenuOption(te, () => navigation.navigate('ExerciseForm', { exerciseId: te.exerciseId })),
+      // The rest belongs to the template, not to today, so setting it doesn't lock the day in.
+      ...restMenuOptions({ templateExerciseId: te.id, exerciseName: te.exerciseName }),
       ...supersetMenuOptions(
         { id: te.id, name: te.exerciseName, supersetGroup: te.supersetGroup },
         planned.map((p) => ({ id: p.id, name: p.exerciseName, supersetGroup: p.supersetGroup })),

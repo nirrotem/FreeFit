@@ -6,7 +6,7 @@
  *
  * Which rest a tick starts also depends on whether it finished the exercise (or superset): the
  * last set is followed by the walk to the next exercise, which needs less rest. How long it runs
- * is `restSecondsFor`: an exercise's own rest time, where it has one, beats the defaults.
+ * is `restSecondsFor`: an exercise's rest in its template, where it has one, beats the defaults.
  *
  * Auto order: a template can rotate its starting point by one unit every run, so the same
  * exercise isn't always the one you reach when you're tired.
@@ -48,8 +48,8 @@ export function restKindFor(list: Tickable[], exerciseId: number): RestKind {
 export type RestDefaults = { rest: number; superset: number; final: number };
 
 /**
- * How long the rest a tick starts runs, in seconds. An exercise can carry its own rest
- * (`exerciseRest`, null = the timer's default):
+ * How long the rest a tick starts runs, in seconds. An exercise can carry its own rest in its
+ * template (`exerciseRest`, null = the timer's default):
  * - `rest`: the exercise's own time replaces the default between-set rest;
  * - `final`: the final-set rest exists because the walk to the next exercise needs less, so it is
  *   never longer than the exercise's own rest: 60 s curls stay 60 s, 4:00 squats still drop to it;

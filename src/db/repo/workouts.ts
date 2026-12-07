@@ -48,7 +48,7 @@ export type WorkoutExercise = {
   category: Category;
   /** Counted or timed: a timed exercise's sets hold seconds where reps would go. */
   measure: Measure;
-  /** The exercise's own rest between sets (seconds); null = the rest timer's default. */
+  /** Rest between sets from the template row behind it (seconds); null = the timer default, or ad-hoc. */
   restSeconds: number | null;
   position: number;
   fromTemplate: boolean;
@@ -85,7 +85,7 @@ export function getWorkoutExercises(workoutId: number): WorkoutExercise[] {
   const exercises = db
     .getAllSync<Omit<WorkoutExercise, 'sets' | 'fromTemplate'> & { fromTemplate: number }>(
       `SELECT we.id, we.exercise_id AS exerciseId, e.name AS exerciseName, e.category, e.measure,
-              e.rest_seconds AS restSeconds, we.position,
+              te.rest_seconds AS restSeconds, we.position,
               we.from_template AS fromTemplate, we.template_exercise_id AS templateExerciseId,
               we.superset_group AS supersetGroup,
               te.progression, te.increment, te.every_runs AS everyRuns, te.rep_min AS repMin, te.rep_max AS repMax,

@@ -523,7 +523,7 @@ const MIGRATIONS: (() => void)[] = [
   },
 
   // v27: an exercise can have its own rest between sets (seconds). Null = the rest timer's
-  // default, which is what every exercise had before.
+  // default, which is what every exercise had before. Retired by v30 (rest is per template row).
   () => addColumn('exercises', 'rest_seconds', 'INTEGER'),
 
   // v28: linked exercises. The same exercise in two (or more) templates can share one set of
@@ -558,6 +558,21 @@ const MIGRATIONS: (() => void)[] = [
       CREATE UNIQUE INDEX IF NOT EXISTS idx_runs_external ON runs(external_id) WHERE external_id IS NOT NULL;
       CREATE TABLE IF NOT EXISTS run_imports_skipped (external_id TEXT PRIMARY KEY);
     `);
+  },
+
+  // v30: rest between sets belongs to an exercise's place in a template, not to the exercise
+  // everywhere: the same lift on a heavy day and a volume day wants different rests. Each
+  // template row starts from what its exercise had (v27); the catalogue column is retired.
+  () => {
+    addColumn('template_exercises', 'rest_seconds', 'INTEGER');
+    if (hasColumn('exercises', 'rest_seconds')) {
+      db.execSync(`
+        UPDATE template_exercises
+           SET rest_seconds = (SELECT e.rest_seconds FROM exercises e WHERE e.id = template_exercises.exercise_id)
+         WHERE rest_seconds IS NULL;
+        UPDATE exercises SET rest_seconds = NULL;
+      `);
+    }
   },
 ];
 

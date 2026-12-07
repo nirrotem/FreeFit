@@ -1,4 +1,3 @@
-import { getExerciseRest } from '../db/repo/exercises';
 import { getTemplate, getTemplateExercises, linkPartners, linkedRowInfo, type TemplateExercise } from '../db/repo/templates';
 import { countRunsOfTemplate, getWorkoutExercises, lastWorkoutsForTemplateBefore, runsOfTemplateExercise } from '../db/repo/workouts';
 import { mergeLinkedRuns, type LinkedSource } from './linkedHistory';
@@ -95,7 +94,6 @@ function withVariety(templateId: number, date: string, planned: PlannedExercise[
       exerciseName: swap.to.name,
       category: swap.to.category,
       measure: swap.to.measure,
-      restSeconds: getExerciseRest(swap.to.exerciseId),
       repMin: swap.repMin,
       repMax: swap.repMax,
       swap,

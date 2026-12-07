@@ -15,8 +15,10 @@ import { ScreenHeader } from '../components/ScreenHeader';
 import { SetRow } from '../components/SetRow';
 import { SupersetGroup } from '../components/SupersetGroup';
 import { supersetMenuOptions, tableSuperset } from '../components/supersetMenu';
-import { joinNotes, restMenuOption, restNote } from '../components/restMenu';
+import { joinNotes, restMenuOptions, restNote } from '../components/restMenu';
+import { RestPicker } from '../components/RestPicker';
 import { useLiveQuery } from '../db/live';
+import { getRestSeconds } from '../db/repo/settings';
 import {
   addTemplateSet,
   deleteTemplate,
@@ -31,6 +33,7 @@ import {
   setProgressionRule,
   setRepRange,
   setExerciseVariety,
+  setTemplateExerciseRest,
   swapTemplateExercise,
   updateTemplateSet,
   type TemplateExercise,
@@ -47,8 +50,8 @@ import { colors, radius, spacing } from '../theme';
 
 export function TemplateEditorScreen({ navigation, route }: RootScreenProps<'TemplateEditor'>) {
   const { templateId, isNew } = route.params;
-  const { template, exercises } = useLiveQuery(
-    () => ({ template: getTemplate(templateId), exercises: getTemplateExercises(templateId) }),
+  const { template, exercises, defaultRest } = useLiveQuery(
+    () => ({ template: getTemplate(templateId), exercises: getTemplateExercises(templateId), defaultRest: getRestSeconds() }),
     [templateId],
   );
   useDiscardIfEmpty(navigation, !!isNew, exercises.length === 0, () => deleteTemplate(templateId));
@@ -82,7 +85,7 @@ export function TemplateEditorScreen({ navigation, route }: RootScreenProps<'Tem
     showMenu(ex.exerciseName, [
       { label: 'Add set', onPress: () => addTemplateSet(ex.id) },
       { label: 'Swap for a similar one…', onPress: () => swap(ex) },
-      restMenuOption(ex, () => navigation.navigate('ExerciseForm', { exerciseId: ex.exerciseId })),
+      ...restMenuOptions({ templateExerciseId: ex.id, exerciseName: ex.exerciseName }),
       ...supersetMenuOptions(
         { id: ex.id, name: ex.exerciseName, supersetGroup: ex.supersetGroup },
         exercises.map((e) => ({ id: e.id, name: e.exerciseName, supersetGroup: e.supersetGroup })),
@@ -151,6 +154,7 @@ export function TemplateEditorScreen({ navigation, route }: RootScreenProps<'Tem
           onChangeRange={(repMin, repMax) => setRepRange(ex.id, repMin, repMax)}
         />
       )}
+      <RestPicker seconds={ex.restSeconds} fallback={defaultRest} onChange={(n) => setTemplateExerciseRest(ex.id, n)} />
       {ex.measure === 'reps' ? <VarietyPicker every={ex.varietyEvery} onChange={(n) => setExerciseVariety(ex.id, n)} /> : null}
     </ExerciseCard>
   );

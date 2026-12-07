@@ -1,13 +1,11 @@
-import { getExerciseRest, setExerciseRest } from '../db/repo/exercises';
 import { getRestSeconds } from '../db/repo/settings';
+import { getTemplateExerciseRest, setTemplateExerciseRest } from '../db/repo/templates';
 import { formatDuration } from '../domain/dates';
 import { showMenu, type MenuOption } from './menu';
 
-const PRESETS = [60, 90, 120, 150, 180, 240, 300];
+const PRESETS = [45, 60, 75, 90, 120, 150, 180, 210, 240, 300];
 
-type Subject = { exerciseId: number; exerciseName: string };
-
-/** "Rest: 1:30" or "Rest: default (3:00)", for the exercise's ⋯ menu and the form. */
+/** "1:30" or "default (3:00)", for the exercise's ⋯ menu. */
 export function restLabel(restSeconds: number | null): string {
   return restSeconds === null ? `default (${formatDuration(getRestSeconds())})` : formatDuration(restSeconds);
 }
@@ -18,27 +16,30 @@ export function restNote(restSeconds: number | null): string | null {
 }
 
 /**
- * The exercise's ⋯ menu entry for its own rest between sets. It opens a short list of lengths;
- * `onCustom` (the exercise's form, with a stepper) covers anything else. The rest belongs to the
- * exercise itself, so it applies in every template and on every day it appears.
+ * The exercise's ⋯ menu entry for its rest between sets in this template. The rest belongs to the
+ * template row, so the same exercise in another workout keeps its own; an ad-hoc exercise on a
+ * day (no template row) has none to set and gets no entry, like its progression rule.
  */
-export function restMenuOption(ex: Subject, onCustom: () => void): MenuOption {
+export function restMenuOptions(ex: { templateExerciseId: number | null; exerciseName: string }): MenuOption[] {
+  const id = ex.templateExerciseId;
+  if (id === null) return [];
   // Read fresh: the cards may have been drawn before the last change.
-  const current = getExerciseRest(ex.exerciseId);
-  return {
-    label: `Rest time: ${restLabel(current)}…`,
-    onPress: () => {
-      const mark = (on: boolean) => (on ? '  ✓' : '');
-      showMenu(`${ex.exerciseName}: rest between sets`, [
-        { label: `Timer default (${formatDuration(getRestSeconds())})${mark(current === null)}`, onPress: () => setExerciseRest(ex.exerciseId, null) },
-        ...PRESETS.map((s) => ({ label: `${formatDuration(s)}${mark(current === s)}`, onPress: () => setExerciseRest(ex.exerciseId, s) })),
-        {
-          label: current !== null && !PRESETS.includes(current) ? `Other: ${formatDuration(current)}  ✓` : 'Other…',
-          onPress: onCustom,
-        },
-      ]);
+  const current = getTemplateExerciseRest(id);
+  return [
+    {
+      label: `Rest time: ${restLabel(current)}…`,
+      onPress: () => {
+        const mark = (on: boolean) => (on ? '  ✓' : '');
+        // A length set with the template editor's ± that isn't a preset still shows as chosen.
+        const odd = current !== null && !PRESETS.includes(current) ? [{ label: `${formatDuration(current)}  ✓`, onPress: () => {} }] : [];
+        showMenu(`${ex.exerciseName}: rest between sets in this workout`, [
+          { label: `Timer default (${formatDuration(getRestSeconds())})${mark(current === null)}`, onPress: () => setTemplateExerciseRest(id, null) },
+          ...odd,
+          ...PRESETS.map((s) => ({ label: `${formatDuration(s)}${mark(current === s)}`, onPress: () => setTemplateExerciseRest(id, s) })),
+        ]);
+      },
     },
-  };
+  ];
 }
 
 /** Several notes under an exercise's name on one line ("Linked with Push B · Rest 2:00"). */
