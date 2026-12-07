@@ -533,6 +533,7 @@ const MIGRATIONS: (() => void)[] = [
   () => {
     addColumn('template_exercises', 'link_group', 'INTEGER');
     addColumn('template_exercises', 'linked_at', 'TEXT');
+  },
 
   // v29: cardio imported from intervals.icu lives in `runs` too, so history, the calendar, the
   // streak and Friends count it without knowing. `source` is 'intervals' for those (null for one
