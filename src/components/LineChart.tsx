@@ -16,6 +16,8 @@ type Props = {
   height?: number;
   /** x values are days (`Date.parse('YYYY-MM-DD')`): mark them along the bottom. */
   days?: boolean;
+  /** A ring on every point; off for a dense trace (heart rate), which marks only the picked one. */
+  dots?: boolean;
 };
 
 const PADDING = { left: 44, right: 12, top: 12, bottom: 22 };
@@ -27,7 +29,7 @@ const DAY_LABEL_W = 56;
  * Small line chart: x is time (a number, usually a date), y the measured value. Tapping a point
  * pins its value. Everything is laid out from the measured width so it fits any card.
  */
-export function LineChart({ points, format, axisFormat = format, color = colors.accent, height: plotHeight = 180, days = false }: Props) {
+export function LineChart({ points, format, axisFormat = format, color = colors.accent, height: plotHeight = 180, days = false, dots = true }: Props) {
   const height = plotHeight + (days ? DAY_AXIS : 0);
   const [width, setWidth] = useState(0);
   const [picked, setPicked] = useState<number | null>(null);
@@ -79,6 +81,7 @@ export function LineChart({ points, format, axisFormat = format, color = colors.
           {points.map((p, i) => {
             const c = at(p);
             const active = shown === p;
+            if (!dots && !active) return null;
             return <Circle key={i} cx={c.x} cy={c.y} r={active ? 5 : 3} fill={active ? color : colors.bg} stroke={color} strokeWidth={2} />;
           })}
           {ticks.map((t) => {

@@ -25,10 +25,11 @@ export type TemplateSet = {
 
 /**
  * How an exercise's targets move on each successful run of the template: 'auto' is double
- * progression within [repMin, repMax], stepping every `everyRuns` good runs; 'none' means the
- * targets only change by hand (the switch on the card).
+ * progression within [repMin, repMax], stepping every `everyRuns` good runs; 'linear' adds the
+ * kg step every `everyRuns` good runs and never touches the reps; 'none' means the targets only
+ * change by hand (the switch on the card).
  */
-export type Progression = 'auto' | 'none';
+export type Progression = 'auto' | 'linear' | 'none';
 
 export type TemplateExercise = {
   id: number;
@@ -37,9 +38,11 @@ export type TemplateExercise = {
   category: Category;
   /** Counted or timed: a timed exercise's targets are seconds and it has no progression. */
   measure: Measure;
+  /** The exercise's own rest between sets (seconds); null = the rest timer's default. */
+  restSeconds: number | null;
   position: number;
   progression: Progression;
-  /** kg added when every set reaches the top of the rep range. */
+  /** kg added when every set reaches the top of the rep range ('auto'), or on every step ('linear'). */
   increment: number;
   /** How many good runs a step waits for (1 = every run). */
   everyRuns: number;
@@ -58,6 +61,12 @@ export type TemplateExercise = {
   since: string | null;
   /** The exercise it replaced in its last swap. */
   swappedFrom: string | null;
+  /** Rows sharing a link group are the same exercise in other templates, progressing as one. Null = not linked. */
+  linkGroup: number | null;
+  /** When this row took over its group's numbers: its own runs before then don't count. */
+  linkedAt: string | null;
+  /** Names of the other templates it is linked with ("Push B, Upper"), null when not linked. */
+  linkedWith: string | null;
   sets: TemplateSet[];
 };
 
@@ -94,13 +103,22 @@ export function getTemplate(id: number): Template | null {
   return row ? toTemplate(row) : null;
 }
 
+/**
+ * SQL for the names of the other templates a template-exercise row (aliased `te`) is linked with,
+ * comma-separated, or NULL when it isn't linked. Shared with the day's query.
+ */
+export const LINKED_WITH = `(SELECT GROUP_CONCAT(lt.name, ', ') FROM template_exercises lte JOIN templates lt ON lt.id = lte.template_id
+                              WHERE te.link_group IS NOT NULL AND lte.link_group = te.link_group AND lte.id <> te.id)`;
+
 export function getTemplateExercises(templateId: number): TemplateExercise[] {
   const exercises = db
     .getAllSync<Omit<TemplateExercise, 'sets'>>(
-      `SELECT te.id, te.exercise_id AS exerciseId, e.name AS exerciseName, e.category, e.measure, te.position,
+      `SELECT te.id, te.exercise_id AS exerciseId, e.name AS exerciseName, e.category, e.measure,
+              e.rest_seconds AS restSeconds, te.position,
               te.progression, te.increment, te.every_runs AS everyRuns, te.rep_min AS repMin, te.rep_max AS repMax,
               te.last_progressed_from AS lastProgressedFrom, te.superset_group AS supersetGroup,
-              te.variety_every AS varietyEvery, te.variety_from AS varietyFrom, te.since, te.swapped_from AS swappedFrom
+              te.variety_every AS varietyEvery, te.variety_from AS varietyFrom, te.since, te.swapped_from AS swappedFrom,
+              te.link_group AS linkGroup, te.linked_at AS linkedAt, ${LINKED_WITH} AS linkedWith
          FROM template_exercises te
          JOIN exercises e ON e.id = te.exercise_id
         WHERE te.template_id = ?
@@ -171,6 +189,9 @@ export function writeSwap(
   sets: { weight: number; reps: number },
   info: { from: string; since: string; progressedFrom: string | null },
 ) {
+  // A slot that becomes another exercise is no longer the one its partners are doing.
+  db.runSync('UPDATE template_exercises SET link_group = NULL WHERE id = ?', templateExerciseId);
+  dissolveLoneLinks();
   db.runSync(
     // Its variety count restarts too: the next swap is a full interval away, whether this one was
     // due or picked by hand. Runs on the swap day itself count as before it.
@@ -205,6 +226,8 @@ export function deleteTemplate(id: number) {
     const ids = db.getAllSync<{ id: number }>('SELECT id FROM template_exercises WHERE template_id = ?', id).map((r) => r.id);
     detachLoggedRows(ids);
     db.runSync('DELETE FROM templates WHERE id = ?', id);
+    db.runSync('DELETE FROM template_exercises WHERE template_id = ?', id);
+    dissolveLoneLinks();
     renumber('templates', 'position', '1 = 1', []);
   });
   notify();
@@ -279,6 +302,7 @@ export function removeTemplateExercise(id: number) {
     const row = db.getFirstSync<{ template_id: number }>('SELECT template_id FROM template_exercises WHERE id = ?', id);
     detachLoggedRows([id]);
     db.runSync('DELETE FROM template_exercises WHERE id = ?', id);
+    dissolveLoneLinks();
     if (row) {
       renumber('template_exercises', 'position', 'template_id = ?', [row.template_id]);
       dissolveLoneSupersets('template_exercises', row.template_id);
@@ -307,18 +331,22 @@ export function addTemplateSet(templateExerciseId: number, values?: { weight: nu
     values ? values.weight : last ? last.target_weight : 0,
     values ? values.reps : last ? last.target_reps : DEFAULT_REPS,
   );
+  syncLinked(templateExerciseId);
   notify();
   return Number(res.lastInsertRowId);
 }
 
 /** Hand edit of a target; stamps updated_at so progression knows the edit is newer than the last run. */
 export function updateTemplateSet(id: number, values: { targetWeight?: number; targetReps?: number }) {
-  if (values.targetWeight !== undefined) {
-    db.runSync('UPDATE template_sets SET target_weight = ?, updated_at = ? WHERE id = ?', Math.max(0, values.targetWeight), nowIso(), id);
-  }
-  if (values.targetReps !== undefined) {
-    db.runSync('UPDATE template_sets SET target_reps = ?, updated_at = ? WHERE id = ?', Math.max(0, Math.round(values.targetReps)), nowIso(), id);
-  }
+  db.withTransactionSync(() => {
+    if (values.targetWeight !== undefined) {
+      db.runSync('UPDATE template_sets SET target_weight = ?, updated_at = ? WHERE id = ?', Math.max(0, values.targetWeight), nowIso(), id);
+    }
+    if (values.targetReps !== undefined) {
+      db.runSync('UPDATE template_sets SET target_reps = ?, updated_at = ? WHERE id = ?', Math.max(0, Math.round(values.targetReps)), nowIso(), id);
+    }
+    syncLinkedFromSet(id);
+  });
   notify();
 }
 
@@ -335,21 +363,28 @@ export function setProgression(templateExerciseId: number, progression: Progress
       const range = anchorRange(inferProfile(row.name, row.category), reps.map((r) => r.target_reps));
       db.runSync('UPDATE template_exercises SET rep_min = ?, rep_max = ? WHERE id = ?', range.repMin, range.repMax, templateExerciseId);
     }
+    syncLinked(templateExerciseId);
   });
   notify();
 }
 
 /** The numbers behind the rule: the kg step and how many good runs it waits for. */
 export function setProgressionRule(templateExerciseId: number, rule: { increment?: number; everyRuns?: number }) {
-  if (rule.increment !== undefined) db.runSync('UPDATE template_exercises SET increment = ? WHERE id = ?', Math.max(0, rule.increment), templateExerciseId);
-  if (rule.everyRuns !== undefined) db.runSync('UPDATE template_exercises SET every_runs = ? WHERE id = ?', Math.max(1, Math.round(rule.everyRuns)), templateExerciseId);
+  db.withTransactionSync(() => {
+    if (rule.increment !== undefined) db.runSync('UPDATE template_exercises SET increment = ? WHERE id = ?', Math.max(0, rule.increment), templateExerciseId);
+    if (rule.everyRuns !== undefined) db.runSync('UPDATE template_exercises SET every_runs = ? WHERE id = ?', Math.max(1, Math.round(rule.everyRuns)), templateExerciseId);
+    syncLinked(templateExerciseId);
+  });
   notify();
 }
 
 export function setRepRange(templateExerciseId: number, repMin: number, repMax: number) {
   const min = Math.max(1, Math.round(repMin));
   const max = Math.max(min + 1, Math.round(repMax));
-  db.runSync('UPDATE template_exercises SET rep_min = ?, rep_max = ? WHERE id = ?', min, max, templateExerciseId);
+  db.withTransactionSync(() => {
+    db.runSync('UPDATE template_exercises SET rep_min = ?, rep_max = ? WHERE id = ?', min, max, templateExerciseId);
+    syncLinked(templateExerciseId);
+  });
   notify();
 }
 
@@ -365,6 +400,7 @@ export function applyOutcome(templateExerciseId: number, sets: { id: number; wei
     }
   }
   db.runSync('UPDATE template_exercises SET last_progressed_from = ? WHERE id = ?', fromDate, templateExerciseId);
+  syncLinked(templateExerciseId);
 }
 
 export function removeTemplateSet(id: number) {
@@ -373,9 +409,195 @@ export function removeTemplateSet(id: number) {
       'SELECT template_exercise_id FROM template_sets WHERE id = ?',
       id,
     );
-    db.runSync('UPDATE sets SET template_set_id = NULL WHERE template_set_id = ?', id);
-    db.runSync('DELETE FROM template_sets WHERE id = ?', id);
-    if (row) renumber('template_sets', 'position', 'template_exercise_id = ?', [row.template_exercise_id]);
+    // Linked rows lose the set in the same place, not just their last one.
+    if (row) {
+      const index = setIdsOf(row.template_exercise_id).indexOf(id);
+      for (const partner of linkPartners(row.template_exercise_id)) {
+        const theirs = setIdsOf(partner)[index];
+        if (theirs === undefined) continue;
+        deleteTemplateSetRow(theirs);
+        renumber('template_sets', 'position', 'template_exercise_id = ?', [partner]);
+      }
+    }
+    deleteTemplateSetRow(id);
+    if (row) {
+      renumber('template_sets', 'position', 'template_exercise_id = ?', [row.template_exercise_id]);
+      syncLinked(row.template_exercise_id);
+    }
+  });
+  notify();
+}
+
+/** Drop one target set; logged sets that came from it keep their numbers and lose the link. */
+function deleteTemplateSetRow(id: number) {
+  db.runSync('UPDATE sets SET template_set_id = NULL WHERE template_set_id = ?', id);
+  db.runSync('DELETE FROM template_sets WHERE id = ?', id);
+}
+
+const setIdsOf = (templateExerciseId: number) =>
+  db.getAllSync<{ id: number }>('SELECT id FROM template_sets WHERE template_exercise_id = ? ORDER BY position', templateExerciseId).map((r) => r.id);
+
+// --- linked exercises ---------------------------------------------------------------------
+// The same exercise in two templates can be linked so it progresses as one: every row in a link
+// group holds the same sets, targets and rule, and progression reads all of their runs (see
+// `planTemplate` and `domain/linkedHistory`). Every write that changes a linked row's sets or rule
+// ends with `syncLinked`, which copies that row onto its partners.
+
+/** The other rows in a template exercise's link group (empty when it isn't linked). */
+export function linkPartners(templateExerciseId: number): number[] {
+  return db
+    .getAllSync<{ id: number }>(
+      `SELECT o.id FROM template_exercises me
+         JOIN template_exercises o ON o.link_group = me.link_group AND o.id <> me.id
+        WHERE me.id = ? AND me.link_group IS NOT NULL
+        ORDER BY o.id`,
+      templateExerciseId,
+    )
+    .map((r) => r.id);
+}
+
+/**
+ * Make every partner of a row identical to it: the rule, the run it last progressed from, and the
+ * sets (count, targets and hand-edit times, by position). Runs inside the caller's transaction.
+ */
+export function syncLinked(templateExerciseId: number) {
+  const partners = linkPartners(templateExerciseId);
+  if (partners.length === 0) return;
+  const rule = db.getFirstSync<{
+    progression: string;
+    increment: number;
+    every_runs: number;
+    rep_min: number | null;
+    rep_max: number | null;
+    last_progressed_from: string | null;
+  }>('SELECT progression, increment, every_runs, rep_min, rep_max, last_progressed_from FROM template_exercises WHERE id = ?', templateExerciseId);
+  if (!rule) return;
+  const sets = db.getAllSync<{ target_weight: number; target_reps: number; updated_at: string | null }>(
+    'SELECT target_weight, target_reps, updated_at FROM template_sets WHERE template_exercise_id = ? ORDER BY position',
+    templateExerciseId,
+  );
+  for (const partner of partners) {
+    db.runSync(
+      'UPDATE template_exercises SET progression = ?, increment = ?, every_runs = ?, rep_min = ?, rep_max = ?, last_progressed_from = ? WHERE id = ?',
+      rule.progression,
+      rule.increment,
+      rule.every_runs,
+      rule.rep_min,
+      rule.rep_max,
+      rule.last_progressed_from,
+      partner,
+    );
+    const theirs = setIdsOf(partner);
+    sets.forEach((st, i) => {
+      if (theirs[i] !== undefined) {
+        db.runSync(
+          'UPDATE template_sets SET position = ?, target_weight = ?, target_reps = ?, updated_at = ? WHERE id = ?',
+          i,
+          st.target_weight,
+          st.target_reps,
+          st.updated_at,
+          theirs[i],
+        );
+      } else {
+        db.runSync(
+          'INSERT INTO template_sets (template_exercise_id, position, target_weight, target_reps, updated_at) VALUES (?, ?, ?, ?, ?)',
+          partner,
+          i,
+          st.target_weight,
+          st.target_reps,
+          st.updated_at,
+        );
+      }
+    });
+    theirs.slice(sets.length).forEach(deleteTemplateSetRow);
+  }
+}
+
+/** What progression needs to read a partner's runs: its set ids in order, and when it joined. */
+export function linkedRowInfo(templateExerciseId: number): { setIds: number[]; linkedAt: string | null } {
+  const row = db.getFirstSync<{ linkedAt: string | null }>('SELECT linked_at AS linkedAt FROM template_exercises WHERE id = ?', templateExerciseId);
+  return { setIds: setIdsOf(templateExerciseId), linkedAt: row?.linkedAt ?? null };
+}
+
+/** `syncLinked` for the row a target set belongs to. */
+export function syncLinkedFromSet(templateSetId: number) {
+  const row = db.getFirstSync<{ te: number }>('SELECT template_exercise_id AS te FROM template_sets WHERE id = ?', templateSetId);
+  if (row) syncLinked(row.te);
+}
+
+/** A link of one is no link: clear groups left with a single member, anywhere. */
+export function dissolveLoneLinks() {
+  db.runSync(
+    `UPDATE template_exercises SET link_group = NULL
+      WHERE link_group IN (SELECT link_group FROM template_exercises WHERE link_group IS NOT NULL GROUP BY link_group HAVING COUNT(*) = 1)`,
+  );
+}
+
+export type LinkTarget = { id: number; templateName: string; sets: { weight: number; reps: number }[] };
+
+const targetsOf = (templateExerciseId: number) =>
+  db.getAllSync<{ weight: number; reps: number }>(
+    'SELECT target_weight AS weight, target_reps AS reps FROM template_sets WHERE template_exercise_id = ? ORDER BY position',
+    templateExerciseId,
+  );
+
+/**
+ * What linking a row would involve: the row itself (its template and targets) and the rows it
+ * could be linked with, which are the same counted exercise in the other templates of its
+ * schedule, not already in its group.
+ */
+export function linkOptions(templateExerciseId: number): { self: LinkTarget; candidates: LinkTarget[] } | null {
+  const me = db.getFirstSync<{ templateName: string; measure: string }>(
+    `SELECT t.name AS templateName, e.measure FROM template_exercises te
+       JOIN templates t ON t.id = te.template_id JOIN exercises e ON e.id = te.exercise_id
+      WHERE te.id = ?`,
+    templateExerciseId,
+  );
+  if (!me) return null;
+  const self = { id: templateExerciseId, templateName: me.templateName, sets: targetsOf(templateExerciseId) };
+  if (me.measure !== 'reps') return { self, candidates: [] };
+  const rows = db.getAllSync<{ id: number; templateName: string }>(
+    `SELECT o.id, t.name AS templateName
+       FROM template_exercises me
+       JOIN templates mt ON mt.id = me.template_id
+       JOIN template_exercises o ON o.exercise_id = me.exercise_id AND o.template_id <> me.template_id
+       JOIN templates t ON t.id = o.template_id AND t.schedule_id IS mt.schedule_id
+      WHERE me.id = ? AND (me.link_group IS NULL OR o.link_group IS NULL OR o.link_group <> me.link_group)
+      ORDER BY t.position, o.position`,
+    templateExerciseId,
+  );
+  return { self, candidates: rows.map((r) => ({ ...r, sets: targetsOf(r.id) })) };
+}
+
+/**
+ * Link two rows (and whatever each is already linked with) so they progress as one. `keep` says
+ * whose numbers the group carries on from: the other side takes them over, and its own runs from
+ * before now stop counting, since they were done against other targets.
+ */
+export function linkTemplateExercises(templateExerciseId: number, partnerId: number, keep: 'mine' | 'theirs') {
+  if (templateExerciseId === partnerId) return;
+  db.withTransactionSync(() => {
+    const groupOf = (id: number) => db.getFirstSync<{ g: number | null }>('SELECT link_group AS g FROM template_exercises WHERE id = ?', id);
+    const mine = groupOf(templateExerciseId);
+    const theirs = groupOf(partnerId);
+    if (!mine || !theirs) return;
+    const [winner, loser] = keep === 'mine' ? [templateExerciseId, partnerId] : [partnerId, templateExerciseId];
+    const winners = [winner, ...linkPartners(winner)];
+    const losers = [loser, ...linkPartners(loser)];
+    const group = mine.g ?? theirs.g ?? db.getFirstSync<{ n: number }>('SELECT COALESCE(MAX(link_group), 0) + 1 AS n FROM template_exercises')!.n;
+    const now = nowIso();
+    for (const id of winners) db.runSync('UPDATE template_exercises SET link_group = ? WHERE id = ?', group, id);
+    for (const id of losers) db.runSync('UPDATE template_exercises SET link_group = ?, linked_at = ? WHERE id = ?', group, now, id);
+    syncLinked(winner);
+  });
+  notify();
+}
+
+/** Take a row out of its link group. It keeps the numbers it has; from now on it progresses alone. */
+export function unlinkTemplateExercise(templateExerciseId: number) {
+  db.withTransactionSync(() => {
+    db.runSync('UPDATE template_exercises SET link_group = NULL WHERE id = ?', templateExerciseId);
+    dissolveLoneLinks();
   });
   notify();
 }

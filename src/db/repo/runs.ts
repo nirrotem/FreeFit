@@ -1,7 +1,8 @@
 import { db } from '..';
 import { notify } from '../live';
 import { getSetting, setSetting } from './settings';
-import { isSport, type RunPoint, type Sport } from '../../domain/run';
+import type { ImportedSummary } from '../../domain/intervals';
+import { isActivitySport, isSport, type ActivitySport, type RunPoint, type Sport } from '../../domain/run';
 
 /**
  * A finished run or ride as stored. The route is kept compact: [lat, lon, running ms, segment,
@@ -9,7 +10,7 @@ import { isSport, type RunPoint, type Sport } from '../../domain/run';
  */
 export type Run = {
   id: number;
-  sport: Sport;
+  sport: ActivitySport;
   date: string;
   startedAt: string;
   finishedAt: string;
@@ -18,15 +19,30 @@ export type Run = {
   ascentM: number;
   splits: number[];
   notes: string | null;
+  /** 'intervals' for one imported from intervals.icu; null for one recorded on this phone. */
+  source: 'intervals' | null;
+  externalId: string | null;
+  /** Its name and type there ("Morning Run", "Elliptical"); null for one recorded here. */
+  name: string | null;
+  activityType: string | null;
+  avgHr: number | null;
+  maxHr: number | null;
+  /** As the watch counted them; null means estimate from distance and body weight. */
+  calories: number | null;
+  load: number | null;
+  /** Seconds in each heart-rate zone, Z1 first (empty without a heart-rate strap or zones). */
+  hrZones: number[];
+  device: string | null;
 };
 
-export type RunWithRoute = Run & { route: RunPoint[] };
+export type RunWithRoute = Run & { route: RunPoint[]; hrSeries: [number, number][] };
 
-type RunRow = Omit<Run, 'splits'> & { splits: string };
+type RunRow = Omit<Run, 'splits' | 'hrZones' | 'source'> & { splits: string; hrZones: string | null; source: string | null };
 type RouteTuple = [number, number, number, number, number | null];
 
 const COLUMNS = `id, sport, date, started_at AS startedAt, finished_at AS finishedAt, active_s AS activeS, distance_m AS distanceM,
-  ascent_m AS ascentM, splits, notes`;
+  ascent_m AS ascentM, splits, notes, source, external_id AS externalId, name, activity_type AS activityType, avg_hr AS avgHr,
+  max_hr AS maxHr, calories, training_load AS load, hr_zones AS hrZones, device`;
 
 const parseSplits = (s: string): number[] => {
   try {
@@ -37,7 +53,23 @@ const parseSplits = (s: string): number[] => {
   }
 };
 
-const toRun = (r: RunRow): Run => ({ ...r, sport: isSport(r.sport) ? r.sport : 'run', splits: parseSplits(r.splits) });
+const toRun = (r: RunRow): Run => ({
+  ...r,
+  sport: isActivitySport(r.sport) ? r.sport : 'run',
+  splits: parseSplits(r.splits),
+  source: r.source === 'intervals' ? 'intervals' : null,
+  hrZones: r.hrZones ? parseSplits(r.hrZones) : [],
+});
+
+const parseSeries = (s: string | null): [number, number][] => {
+  if (!s) return [];
+  try {
+    const v = JSON.parse(s);
+    return Array.isArray(v) ? v.filter((p): p is [number, number] => Array.isArray(p) && typeof p[0] === 'number' && typeof p[1] === 'number') : [];
+  } catch {
+    return [];
+  }
+};
 
 export function encodeRoute(points: RunPoint[]): string {
   const tuples: RouteTuple[] = points.map((p) => [
@@ -89,18 +121,18 @@ export function saveRun(run: {
 }
 
 export function getRun(id: number): RunWithRoute | null {
-  const row = db.getFirstSync<RunRow & { route: string }>(`SELECT ${COLUMNS}, route FROM runs WHERE id = ?`, id);
+  const row = db.getFirstSync<RunRow & { route: string; hrSeries: string | null }>(`SELECT ${COLUMNS}, route, hr_series AS hrSeries FROM runs WHERE id = ?`, id);
   if (!row) return null;
-  const { route, ...rest } = row;
-  return { ...toRun(rest), route: decodeRoute(route, Date.parse(row.startedAt)) };
+  const { route, hrSeries, ...rest } = row;
+  return { ...toRun(rest), route: decodeRoute(route, Date.parse(row.startedAt)), hrSeries: parseSeries(hrSeries) };
 }
 
 export function runsOn(date: string): Run[] {
   return db.getAllSync<RunRow>(`SELECT ${COLUMNS} FROM runs WHERE date = ? ORDER BY started_at`, date).map(toRun);
 }
 
-/** Newest first; one sport, or both. */
-export function listRuns(sport?: Sport, limit = 500): Run[] {
+/** Newest first; one sport, or all of them. */
+export function listRuns(sport?: ActivitySport, limit = 500): Run[] {
   const where = sport ? 'WHERE sport = ?' : '';
   return db.getAllSync<RunRow>(`SELECT ${COLUMNS} FROM runs ${where} ORDER BY started_at DESC LIMIT ?`, ...(sport ? [sport, limit] : [limit])).map(toRun);
 }
@@ -110,9 +142,80 @@ export function runDatesBetween(from: string, to: string): Set<string> {
 }
 
 export function deleteRun(id: number) {
+  // An import deleted here stays deleted: the next sync would otherwise bring it straight back.
+  const ext = db.getFirstSync<{ id: string | null }>("SELECT external_id AS id FROM runs WHERE id = ? AND source = 'intervals'", id)?.id;
+  if (ext) db.runSync('INSERT OR IGNORE INTO run_imports_skipped (external_id) VALUES (?)', ext);
   db.runSync('DELETE FROM runs WHERE id = ?', id);
   notify();
 }
+
+// --- imported from intervals.icu ------------------------------------------------------------
+
+/** Ids already here (or deleted here on purpose), so a sync only fetches the streams of new ones. */
+export function knownImports(): { have: Set<string>; skipped: Set<string> } {
+  const have = db.getAllSync<{ id: string }>("SELECT external_id AS id FROM runs WHERE source = 'intervals' AND external_id IS NOT NULL").map((r) => r.id);
+  const skipped = db.getAllSync<{ id: string }>('SELECT external_id AS id FROM run_imports_skipped').map((r) => r.id);
+  return { have: new Set(have), skipped: new Set(skipped) };
+}
+
+/**
+ * Write one imported activity: a new row with its route, splits and heart-rate trace, or, for
+ * one already here, its summary refreshed (renamed or retyped on intervals.icu since). Doesn't
+ * notify: a sync writes many and notifies once.
+ */
+export function upsertImportedRun(s: ImportedSummary, extra?: { route: RunPoint[]; splits: number[]; hrSeries: [number, number][] }) {
+  const existing = db.getFirstSync<{ id: number }>("SELECT id FROM runs WHERE source = 'intervals' AND external_id = ?", s.externalId);
+  const summary = [
+    s.sport,
+    s.date,
+    s.startedAt,
+    s.finishedAt,
+    Math.round(s.activeS),
+    s.distanceM,
+    s.ascentM,
+    s.name,
+    s.activityType,
+    s.avgHr,
+    s.maxHr,
+    s.calories,
+    s.load,
+    JSON.stringify(s.hrZones),
+    s.device,
+  ] as const;
+  if (existing) {
+    db.runSync(
+      `UPDATE runs SET sport = ?, date = ?, started_at = ?, finished_at = ?, active_s = ?, distance_m = ?, ascent_m = ?, name = ?, activity_type = ?,
+         avg_hr = ?, max_hr = ?, calories = ?, training_load = ?, hr_zones = ?, device = ? WHERE id = ?`,
+      ...summary,
+      existing.id,
+    );
+    if (extra) db.runSync('UPDATE runs SET route = ?, splits = ?, hr_series = ? WHERE id = ?', encodeRoute(extra.route), JSON.stringify(extra.splits), JSON.stringify(extra.hrSeries), existing.id);
+    return;
+  }
+  db.runSync(
+    `INSERT INTO runs (sport, date, started_at, finished_at, active_s, distance_m, ascent_m, name, activity_type, avg_hr, max_hr, calories,
+       training_load, hr_zones, device, route, splits, hr_series, source, external_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'intervals', ?)`,
+    ...summary,
+    encodeRoute(extra?.route ?? []),
+    JSON.stringify(extra?.splits ?? []),
+    JSON.stringify(extra?.hrSeries ?? []),
+    s.externalId,
+  );
+}
+
+export function importedCount(): number {
+  return db.getFirstSync<{ n: number }>("SELECT COUNT(*) AS n FROM runs WHERE source = 'intervals'")?.n ?? 0;
+}
+
+/** Everything imported goes, for disconnecting with a clean slate. */
+export function deleteImportedRuns() {
+  db.runSync("DELETE FROM runs WHERE source = 'intervals'");
+  notify();
+}
+
+/** Whether there is any cardio that is neither a run nor a ride, which earns History its third tab. */
+export const hasOtherCardio = () => (db.getFirstSync<{ n: number }>("SELECT COUNT(*) AS n FROM runs WHERE sport = 'cardio'")?.n ?? 0) > 0;
 
 /** The fastest a whole kilometre has been run in any run (not ride), in seconds (null before the first). */
 export function bestKmSeconds(): number | null {

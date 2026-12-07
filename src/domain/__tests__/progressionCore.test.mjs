@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { progressExercise, DELOAD_AFTER_FAILS } from '../progressionCore.ts';
+import { progressExercise, describeRule, DELOAD_AFTER_FAILS } from '../progressionCore.ts';
 import { anchorRange, inferProfile } from '../exerciseProfile.ts';
 
 const T = (id, weight, reps, updatedAt = null) => ({ id, weight, reps, updatedAt });
@@ -192,6 +192,80 @@ test('a fractional increment is used as typed', () => {
 test('progression switched off never changes anything', () => {
   const o = progressExercise([T(1, 60, 10)], { mode: 'none', increment: 2.5, everyRuns: 1, repMin: null, repMax: null, lastProgressedFrom: null }, [run('2026-09-17', [P(60, 10)])]);
   assert.equal(o.kind, 'none');
+});
+
+// --- weight only ('linear') ------------------------------------------------------------------
+
+const linear = (over = {}) => auto({ mode: 'linear', ...over });
+
+test('weight only: a good run adds the kg step and leaves the reps alone', () => {
+  const o = progressExercise([T(1, 60, 8), T(2, 60, 8), T(3, 60, 8)], linear(), [run('2026-09-17', [P(60, 8), P(60, 8), P(60, 8)])]);
+  assert.equal(o.kind, 'weight');
+  assert.deepEqual(o.sets.map((s) => [s.weight, s.reps]), [[62.5, 8], [62.5, 8], [62.5, 8]]);
+  assert.equal(o.label, '+2.5 kg');
+  assert.equal(o.range, null);
+  assert.equal(o.changes, true);
+  assert.equal(o.from, '2026-09-17');
+});
+
+test('weight only: reps below the top of the range still step weight, not reps', () => {
+  // Double progression would add a rep here (6 < 10); weight only goes straight to the bar.
+  const o = progressExercise([T(1, 100, 5)], linear({ repMin: 6, repMax: 10 }), [run('2026-09-17', [P(100, 5)])]);
+  assert.equal(o.kind, 'weight');
+  assert.deepEqual([o.sets[0].weight, o.sets[0].reps], [102.5, 5]);
+});
+
+test('weight only: pyramid reps are kept set by set', () => {
+  const o = progressExercise([T(1, 60, 10), T(2, 65, 8), T(3, 70, 6)], linear(), [run('2026-09-17', [P(60, 10), P(65, 8), P(70, 6)])]);
+  assert.deepEqual(o.sets.map((s) => [s.weight, s.reps]), [[62.5, 10], [67.5, 8], [72.5, 6]]);
+});
+
+test('weight only: extra reps on the day do not become the new target', () => {
+  const o = progressExercise([T(1, 60, 8)], linear(), [run('2026-09-17', [P(60, 11)])]);
+  assert.deepEqual([o.sets[0].weight, o.sets[0].reps], [62.5, 8]);
+});
+
+test('weight only: a short set repeats the target', () => {
+  const o = progressExercise([T(1, 60, 8)], linear(), [run('2026-09-17', [P(60, 7)])]);
+  assert.equal(o.kind, 'repeat');
+  assert.equal(o.changes, false);
+});
+
+test('weight only: every 2nd good run', () => {
+  const first = progressExercise([T(1, 60, 8)], linear({ everyRuns: 2 }), [run('2026-09-17', [P(60, 8)])]);
+  assert.equal(first.kind, 'hold');
+  assert.equal(first.label, '1/2 runs');
+  const second = progressExercise([T(1, 60, 8)], linear({ everyRuns: 2 }), [run('2026-09-19', [P(60, 8)]), run('2026-09-17', [P(60, 8)])]);
+  assert.equal(second.kind, 'weight');
+  assert.deepEqual([second.sets[0].weight, second.sets[0].reps], [62.5, 8]);
+});
+
+test(`weight only: ${DELOAD_AFTER_FAILS} misses deload by weight even when the step is a big share of the load`, () => {
+  const fails = ['2026-09-19', '2026-09-12', '2026-09-05'].map((d) => run(d, [P(7.5, 11)]));
+  // Double progression would take a rep off here (1.25 kg is 17% of 7.5 kg); weight only keeps the reps.
+  const o = progressExercise([T(1, 7.5, 12)], linear({ increment: 1.25 }), fails);
+  assert.equal(o.kind, 'deload-weight');
+  assert.deepEqual([o.sets[0].weight, o.sets[0].reps], [6.25, 12]);
+});
+
+test('weight only: a 0 kg exercise gets weight added (that is what was asked for)', () => {
+  const o = progressExercise([T(1, 0, 10)], linear(), [run('2026-09-17', [P(0, 10)])]);
+  assert.equal(o.kind, 'weight');
+  assert.deepEqual([o.sets[0].weight, o.sets[0].reps], [2.5, 10]);
+});
+
+test('weight only: a 0 kg step consumes the run without changing anything', () => {
+  const o = progressExercise([T(1, 60, 8)], linear({ increment: 0 }), [run('2026-09-17', [P(60, 8)])]);
+  assert.equal(o.changes, false);
+  assert.equal(o.from, '2026-09-17');
+});
+
+test('describeRule names each mode', () => {
+  const rule = { increment: 2.5, everyRuns: 1, repMin: 6, repMax: 10 };
+  assert.equal(describeRule('linear', rule, false), '+2.5 kg each good run, same reps.');
+  assert.equal(describeRule('linear', { ...rule, everyRuns: 2 }, false), '+2.5 kg every 2 good runs, same reps.');
+  assert.match(describeRule('auto', rule, false), /until every set hits 10/);
+  assert.equal(describeRule('none', rule, false), null);
 });
 
 test('profile inference picks specific buckets before generic words', () => {

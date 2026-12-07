@@ -30,6 +30,7 @@ import { TimerSettingsScreen } from '../screens/TimerSettingsScreen';
 import { RunScreen } from '../screens/RunScreen';
 import { RunSummaryScreen } from '../screens/RunSummaryScreen';
 import { RunHistoryScreen } from '../screens/RunHistoryScreen';
+import { IntervalsScreen } from '../screens/IntervalsScreen';
 import { SocialScreen } from '../screens/SocialScreen';
 import { hasAnyTemplates } from '../db/repo/plans';
 import { isOnboarded } from '../db/repo/settings';
@@ -103,6 +104,7 @@ export function RootNavigator() {
         <Stack.Screen name="About" component={AboutScreen} />
         <Stack.Screen name="RunSummary" component={RunSummaryScreen} />
         <Stack.Screen name="RunHistory" component={RunHistoryScreen} />
+        <Stack.Screen name="Intervals" component={IntervalsScreen} />
         <Stack.Screen name="Social" component={SocialScreen} />
       </Stack.Group>
       {/* Full screen, and no swipe to dismiss: a run in progress shouldn't vanish by accident. */}

@@ -1,5 +1,5 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import type { Sport } from '../domain/run';
+import type { ActivitySport, Sport } from '../domain/run';
 
 export type PickerTarget = { kind: 'day'; date: string } | { kind: 'template'; templateId: number };
 
@@ -54,7 +54,9 @@ export type RootStackParamList = {
   /** Record a run or a ride; the sport is ignored while one is already being recorded. */
   Run: { sport?: Sport } | undefined;
   RunSummary: { runId: number };
-  RunHistory: { sport?: Sport } | undefined;
+  RunHistory: { sport?: ActivitySport } | undefined;
+  /** Connect intervals.icu, whose runs, rides and cardio are imported into `runs`. */
+  Intervals: undefined;
   /** Your profile and your friends' weeks. */
   Social: undefined;
 };
