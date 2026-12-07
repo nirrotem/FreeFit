@@ -100,7 +100,7 @@ export function TemplateEditorScreen({ navigation, route }: RootScreenProps<'Tem
       key={ex.id}
       title={ex.exerciseName}
       category={ex.category}
-      note={joinNotes(linkNote(ex.linkedWith), restNote(ex.restSeconds))}
+      note={joinNotes(restNote(ex.restSeconds), linkNote(ex.linkedWith))}
       onMenu={() => exerciseMenu(ex)}
       onLongPress={drag}
       flush={flush}

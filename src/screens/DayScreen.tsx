@@ -291,7 +291,7 @@ export function DayScreen() {
         key={ex.id}
         title={ex.exerciseName}
         category={ex.category}
-        note={joinNotes(linkNote(ex.linkedWith), restNote(ex.restSeconds))}
+        note={joinNotes(restNote(ex.restSeconds), linkNote(ex.linkedWith))}
         allDone={ex.sets.length > 0 && ex.sets.every((s) => s.done)}
         onMenu={() => exerciseMenu(ex)}
         onLongPress={drag}
@@ -399,7 +399,7 @@ export function DayScreen() {
         category={te.category}
         badge={te.progressLabel}
         badgeTone={te.progressTone}
-        note={joinNotes(te.swap ? `Replaces ${te.swap.from}` : linkNote(te.linkedWith), restNote(te.restSeconds))}
+        note={joinNotes(te.swap ? `Replaces ${te.swap.from}` : null, restNote(te.restSeconds), te.swap ? null : linkNote(te.linkedWith))}
         faded={!flush}
         flush={flush}
         onMenu={() => plannedMenu(te)}

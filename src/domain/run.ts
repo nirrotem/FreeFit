@@ -13,13 +13,20 @@
 /** What is being recorded. Both are stored as rows of `runs`, with the same per-km splits. */
 export type Sport = 'run' | 'ride';
 
+/**
+ * What a stored row of `runs` can be. On top of what the phone records, cardio imported from
+ * intervals.icu that is neither a run nor a ride (a walk, the elliptical, a row, a swim) is kept
+ * as 'cardio', with its own type (`activity_type`) saying which.
+ */
+export type ActivitySport = Sport | 'cardio';
+
 export const SPORTS: Record<
-  Sport,
+  ActivitySport,
   {
     label: string;
     noun: string;
     plural: string;
-    icon: 'walk' | 'bicycle';
+    icon: 'walk' | 'bicycle' | 'pulse';
     /** Faster than this over a few seconds is a GPS jump, not movement. */
     maxSpeedMs: number;
     /** Splits are shown, and read out, every this many whole kilometres. */
@@ -30,9 +37,37 @@ export const SPORTS: Record<
   run: { label: 'Run', noun: 'run', plural: 'runs', icon: 'walk', maxSpeedMs: 12, splitKm: 1 },
   // About 90 km/h: a fast descent, but not a car.
   ride: { label: 'Ride', noun: 'ride', plural: 'rides', icon: 'bicycle', maxSpeedMs: 25, splitKm: 5 },
+  // Only ever imported, never recorded here, so the speed limit is never used.
+  cardio: { label: 'Cardio', noun: 'session', plural: 'cardio sessions', icon: 'pulse', maxSpeedMs: 25, splitKm: 1 },
 };
 
+/** The sports the phone can record itself, in the order their start buttons are shown. */
+export const RECORDABLE: Sport[] = ['run', 'ride'];
+
 export const isSport = (x: unknown): x is Sport => x === 'run' || x === 'ride';
+export const isActivitySport = (x: unknown): x is ActivitySport => isSport(x) || x === 'cardio';
+
+const ACTIVITY_LABELS: Record<string, string> = {
+  HighIntensityIntervalTraining: 'HIIT',
+  EBikeRide: 'E-bike ride',
+  EMountainBikeRide: 'E-MTB ride',
+  VirtualRun: 'Treadmill run',
+  VirtualRide: 'Indoor ride',
+  VirtualRow: 'Indoor row',
+  Crossfit: 'CrossFit',
+  Other: 'Cardio',
+};
+
+/** An imported activity type as words: "StairStepper" → "Stair stepper"; a few get a name of their own. */
+export function activityLabel(type: string | null | undefined): string {
+  if (!type) return 'Cardio';
+  if (ACTIVITY_LABELS[type]) return ACTIVITY_LABELS[type];
+  const words = type.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** What a stored activity is called in a list: "Run", "Ride", or its own type for other cardio. */
+export const labelOf = (sport: ActivitySport, activityType: string | null | undefined) => (sport === 'cardio' ? activityLabel(activityType) : SPORTS[sport].label);
 
 export type RunPoint = {
   lat: number;
@@ -102,12 +137,12 @@ export function speedKmh(metres: number, ms: number): number {
 export const formatSpeed = (kmh: number) => (kmh > 0 && Number.isFinite(kmh) ? kmh.toFixed(1) : '–');
 
 /** How fast, the way each sport counts it: pace for a run ("5:32" /km), speed for a ride ("24.3" km/h). */
-export function rateOf(sport: Sport, metres: number, ms: number): { value: string; unit: string } {
+export function rateOf(sport: ActivitySport, metres: number, ms: number): { value: string; unit: string } {
   return sport === 'ride' ? { value: formatSpeed(speedKmh(metres, ms)), unit: 'km/h' } : { value: formatPace(paceSecPerKm(metres, ms)), unit: '/km' };
 }
 
 /** A pace (seconds per km) shown as the sport counts it. */
-export const rateFromPace = (sport: Sport, secPerKm: number) =>
+export const rateFromPace = (sport: ActivitySport, secPerKm: number) =>
   sport === 'ride' ? { value: formatSpeed(secPerKm > 0 ? 3600 / secPerKm : 0), unit: 'km/h' } : { value: formatPace(secPerKm), unit: '/km' };
 
 /**
@@ -207,8 +242,9 @@ export function rideCalories(metres: number, ms: number, bodyKg: number | null):
   return Math.round(met * bodyKg * (ms / 3_600_000));
 }
 
-export const caloriesFor = (sport: Sport, metres: number, ms: number, bodyKg: number | null) =>
-  sport === 'ride' ? rideCalories(metres, ms, bodyKg) : runCalories(metres, bodyKg);
+/** An estimate for a run or a ride; other cardio has no formula here (an import brings its own). */
+export const caloriesFor = (sport: ActivitySport, metres: number, ms: number, bodyKg: number | null) =>
+  sport === 'ride' ? rideCalories(metres, ms, bodyKg) : sport === 'run' ? runCalories(metres, bodyKg) : null;
 
 export type RunSummary = {
   distanceM: number;
