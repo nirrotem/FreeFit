@@ -27,7 +27,7 @@ export const TIPS = [
   { id: 'planMenu', text: 'Use this one today, edit it or delete it. Hold a row to change the order they cycle in.' },
   { id: 'more', text: 'Backups, building a plan, and showing these tips again.' },
   { id: 'editorSet', text: 'Tap a set to change its target.' },
-  { id: 'calendarKinds', text: 'Show stretching and cardio on the calendar too.' },
+  { id: 'calendarKinds', text: 'Choose what the calendar shows: workouts, stretching, cardio.' },
   { id: 'charts', text: 'Progress charts for every exercise.' },
 ] as const;
 
