@@ -48,8 +48,11 @@ export type RootStackParamList = {
   TimerSettings: undefined;
   /** Credits for the bundled artwork; the exercise drawings' licence requires it. */
   About: undefined;
-  /** Export everything as a CSV, or read one back in. */
-  Data: undefined;
+  /**
+   * Export everything as a CSV, or read one back in. `restore` is the welcome screen's way in:
+   * a successful import there counts as setup done and opens the app.
+   */
+  Data: { restore?: boolean } | undefined;
   /** Recording a run (or the one in progress). */
   /** Record a run or a ride; the sport is ignored while one is already being recorded. */
   Run: { sport?: Sport } | undefined;

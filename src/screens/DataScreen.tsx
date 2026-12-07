@@ -8,7 +8,8 @@ import { IconButton } from '../components/IconButton';
 import { PrimaryButton } from '../components/PrimaryButton';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { useLiveQuery } from '../db/live';
-import { exportCounts, exportCsv, importCsv, type ExportParts } from '../db/repo/backup';
+import { exportCounts, exportCsv, hasPlansOrHistory, importCsv, type ExportParts } from '../db/repo/backup';
+import { setOnboarded } from '../db/repo/settings';
 import { todayKey } from '../domain/dates';
 import type { RootScreenProps } from '../navigation/types';
 import { colors, radius, spacing } from '../theme';
@@ -17,9 +18,10 @@ import { colors, radius, spacing } from '../theme';
  * Backup as a spreadsheet. One CSV holds the catalogues, routines and history, each row tagged
  * with what it is, so the same file restores a new install and opens in any spreadsheet app.
  */
-export function DataScreen({ navigation }: RootScreenProps<'Data'>) {
+export function DataScreen({ navigation, route }: RootScreenProps<'Data'>) {
   const [busy, setBusy] = useState(false);
   const counts = useLiveQuery(exportCounts);
+  const fromWelcome = route.params?.restore === true;
 
   const share = async (parts: ExportParts, suffix: string) => {
     if (busy) return;
@@ -40,14 +42,17 @@ export function DataScreen({ navigation }: RootScreenProps<'Data'>) {
     }
   };
 
-  const restore = async () => {
+  const restore = async (replace: boolean) => {
     if (busy) return;
     const picked = await DocumentPicker.getDocumentAsync({ type: ['text/csv', 'text/comma-separated-values', 'public.comma-separated-values-text', '*/*'], copyToCacheDirectory: true });
     if (picked.canceled || !picked.assets?.[0]) return;
     setBusy(true);
     try {
       const text = await FileSystem.readAsStringAsync(picked.assets[0].uri, { encoding: FileSystem.EncodingType.UTF8 });
-      const summary = importCsv(text);
+      const summary = importCsv(text, { replace });
+      // From the welcome screen, a restored backup is the setup: straight on to the day.
+      const done = fromWelcome && summary.templates + summary.routines + summary.days > 0;
+      if (done) setOnboarded(true);
       Alert.alert(
         'Imported',
         [
@@ -59,6 +64,7 @@ export function DataScreen({ navigation }: RootScreenProps<'Data'>) {
         ]
           .filter(Boolean)
           .join('\n'),
+        done ? [{ text: 'Open FreeFit', onPress: () => navigation.reset({ index: 0, routes: [{ name: 'Tabs' }] }) }] : undefined,
       );
     } catch (e) {
       Alert.alert("Couldn't import", `${e}\n\nThe file should be a FreeFit export (a CSV whose first column is "record").`);
@@ -68,14 +74,17 @@ export function DataScreen({ navigation }: RootScreenProps<'Data'>) {
   };
 
   const confirmRestore = () =>
-    Alert.alert(
-      'Import a backup?',
-      'Templates and routines with the same name are replaced by the ones in the file. Days you have already logged are left exactly as they are.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Choose file', onPress: restore },
-      ],
-    );
+    hasPlansOrHistory()
+      ? Alert.alert(
+          'Import a backup?',
+          'Add to what is here: templates and routines with the same name are replaced by the ones in the file, and days you have already logged stay as they are.\n\nReplace everything: this phone\'s plans and logged days are cleared first, so the file is all there is. Best when moving over from another phone or app.',
+          [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Replace everything', style: 'destructive', onPress: () => restore(true) },
+            { text: 'Add to what is here', onPress: () => restore(false) },
+          ],
+        )
+      : restore(false);
 
   return (
     <View style={styles.screen}>
@@ -105,7 +114,10 @@ export function DataScreen({ navigation }: RootScreenProps<'Data'>) {
 
         <View style={styles.divider} />
         <PrimaryButton label="Import a CSV" icon="download-outline" variant="secondary" onPress={confirmRestore} />
-        <Text style={styles.note}>Merges rather than overwrites: a day that is already logged is never duplicated.</Text>
+        <Text style={styles.note}>
+          Reads a FreeFit export, from this phone or another one. You can add it to what is here (a day that is already logged is never duplicated) or
+          replace everything with it.
+        </Text>
       </ScrollView>
     </View>
   );
