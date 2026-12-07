@@ -5,6 +5,7 @@ import { mergeLinkedRuns, type LinkedSource } from './linkedHistory';
 import { dueSwaps, type Swap } from '../db/repo/variety';
 import { rotateForRun } from './ordering';
 import { progressExercise, type Outcome, type Run } from './progressionCore';
+import { addDays } from './dates';
 
 export type PlannedSet = { templateSetId: number; weight: number; reps: number };
 
@@ -25,9 +26,24 @@ export type PlannedExercise = TemplateExercise & {
  * gathers the history for it.
  */
 export function planTemplate(templateId: number, date: string): PlannedExercise[] {
+  const planned = outcomesBefore(templateId, date);
+  return withVariety(templateId, date, planned);
+}
+
+/**
+ * Each exercise's outcome once a day's workout is counted: what finishing it writes to the
+ * template so the next run already shows its numbers (see `finishWorkout`). Swaps are left to the
+ * next lock-in, as before.
+ */
+export function outcomesAfter(templateId: number, date: string): PlannedExercise[] {
+  return outcomesBefore(templateId, addDays(date, 1));
+}
+
+/** Every exercise of a template with the outcome of its runs strictly before `date`. */
+function outcomesBefore(templateId: number, date: string): PlannedExercise[] {
   const runs = lastWorkoutsForTemplateBefore(templateId, date).map((w) => ({ ...w, exercises: getWorkoutExercises(w.id) }));
 
-  const planned = getTemplateExercises(templateId).map((te) => {
+  return getTemplateExercises(templateId).map((te) => {
     const own: Run[] = [];
     for (const w of runs) {
       // Prefer the exact template row; fall back to exercise identity for rows logged before v6.
@@ -64,6 +80,10 @@ export function planTemplate(templateId: number, date: string): PlannedExercise[
       progressTone: outcome.tone,
     };
   });
+}
+
+/** Exercise variety and auto order on top of the outcomes: the plan as the day will run it. */
+function withVariety(templateId: number, date: string, planned: PlannedExercise[]): PlannedExercise[] {
   // Exercise variety: a slot due a swap shows (and on lock-in becomes) its new exercise.
   const swaps = dueSwaps(templateId, date, planned);
   const withSwaps = planned.map((pe): PlannedExercise => {

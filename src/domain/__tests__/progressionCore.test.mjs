@@ -268,6 +268,32 @@ test('describeRule names each mode', () => {
   assert.equal(describeRule('none', rule, false), null);
 });
 
+// --- heavier with fewer reps --------------------------------------------------------------
+
+test('a heavier set with fewer reps is a pass, and the next step builds on what was done', () => {
+  // Target 60×10; the lifter chose 65 and got 8. Double progression: +1 rep at 65.
+  const o = progressExercise([T(1, 60, 10), T(2, 60, 10)], auto({ repMin: 6, repMax: 12 }), [run('2026-09-17', [P(65, 8), P(65, 8)])]);
+  assert.equal(o.kind, 'rep');
+  assert.deepEqual(o.sets.map((s) => [s.weight, s.reps]), [[65, 9], [65, 9]]);
+});
+
+test('a heavier set mixed with sets at target still passes; each set builds on its own', () => {
+  const o = progressExercise([T(1, 60, 10), T(2, 60, 10)], auto({ repMin: 6, repMax: 12 }), [run('2026-09-17', [P(65, 8), P(60, 10)])]);
+  assert.equal(o.kind, 'rep');
+  assert.deepEqual(o.sets.map((s) => [s.weight, s.reps]), [[65, 9], [60, 11]]);
+});
+
+test('weight only: a heavier set with fewer reps keeps its reps and adds the step on top', () => {
+  const o = progressExercise([T(1, 60, 10)], linear(), [run('2026-09-17', [P(65, 8)])]);
+  assert.equal(o.kind, 'weight');
+  assert.deepEqual([o.sets[0].weight, o.sets[0].reps], [67.5, 8]);
+});
+
+test('a heavier set that was not ticked is still not a pass', () => {
+  const o = progressExercise([T(1, 60, 10), T(2, 60, 10)], auto(), [run('2026-09-17', [P(65, 8, false), P(60, 10)])]);
+  assert.equal(o.kind, 'repeat');
+});
+
 test('profile inference picks specific buckets before generic words', () => {
   assert.equal(inferProfile('Romanian Deadlift', 'Legs').kind, 'compound');
   assert.equal(inferProfile('Deadlift', 'Back').kind, 'heavy');

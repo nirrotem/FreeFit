@@ -5,6 +5,7 @@ import type { PlannedExercise } from '../../domain/progression';
 import type { Progression } from './templates';
 import { syncTarget } from '../../domain/setTargets';
 import { defaultTimed, type Measure } from '../../domain/measure';
+import { restoreFinish } from './finish';
 import type { Run } from '../../domain/progressionCore';
 import {
   addTemplateSet,
@@ -477,13 +478,15 @@ function dropWorkoutIfEmpty(workoutId: number) {
  * Only un-ticking does this: removing sets or exercises is a deliberate edit of the day.
  */
 function unlockIfNothingDone(workoutId: number) {
-  const w = db.getFirstSync<{ template_id: number | null }>('SELECT template_id FROM workouts WHERE id = ?', workoutId);
+  const w = db.getFirstSync<{ template_id: number | null; date: string }>('SELECT template_id, date FROM workouts WHERE id = ?', workoutId);
   if (!w?.template_id) return;
   const anyDone = db.getFirstSync<{ n: number }>(
     'SELECT COUNT(*) AS n FROM sets s JOIN workout_exercises we ON we.id = s.workout_exercise_id WHERE we.workout_id = ? AND s.done = 1',
     workoutId,
   )!.n;
   if (anyDone > 0) return;
+  // A finished day that is undone takes its progression back with it.
+  restoreFinish(w.date);
   db.runSync('DELETE FROM workout_exercises WHERE workout_id = ? AND from_template = 1', workoutId);
   db.runSync('UPDATE workouts SET template_id = NULL, locked_at = NULL WHERE id = ?', workoutId);
   const remaining = db.getFirstSync<{ n: number }>('SELECT COUNT(*) AS n FROM workout_exercises WHERE workout_id = ?', workoutId)!.n;

@@ -67,10 +67,24 @@ const HEAVY_INCREMENT_SHARE = 0.08;
 const round = (n: number) => Math.round(n * 100) / 100;
 const fmtKg = (n: number) => `${round(n)} kg`;
 
-/** Ticked and at least the prescribed weight and reps (auto's strict gate). A set that wasn't in the run doesn't pass. */
+/** More weight than prescribed, for at least one rep: a step up taken by choice, whatever the reps. */
+const wentHeavier = (target: TargetSet, done: PerformedSet) => done.weight > target.weight + 0.001 && done.reps > 0;
+
+/**
+ * Ticked and at least the prescribed weight and reps (auto's strict gate), or ticked heavier than
+ * prescribed (a step up the lifter chose; see `setTargets`). A set that wasn't in the run doesn't pass.
+ */
 function setPassed(target: TargetSet, done: PerformedSet | undefined): boolean {
   if (!done) return false;
+  if (done.done && wentHeavier(target, done)) return true;
   return done.done && done.reps >= target.reps && done.weight >= target.weight - 0.001;
+}
+
+/** What a passed set's next step builds on: what was done, or (for a heavier set) exactly what was done. */
+function baseFor(target: TargetSet, done: PerformedSet | undefined): { id: number; weight: number; reps: number } {
+  if (!done) return { id: target.id, weight: target.weight, reps: target.reps };
+  if (wentHeavier(target, done)) return { id: target.id, weight: done.weight, reps: done.reps };
+  return { id: target.id, weight: Math.max(target.weight, done.weight), reps: Math.max(target.reps, done.reps) };
 }
 
 /** The performed set matching a target: by template-set id when logged with one, else by position. */
@@ -169,21 +183,22 @@ export function progressExercise(targets: TargetSet[], rule: ExerciseRule, runs:
 
   // Success: base each set on what was actually done (≥ target). Hand edits newer than the run
   // never reach here: such runs are filtered out as superseded.
-  const base = targets.map((t, i) => {
-    const done = performedFor(previous, t, i);
-    if (!done) return { id: t.id, weight: t.weight, reps: t.reps };
-    return { id: t.id, weight: Math.max(t.weight, done.weight), reps: Math.max(t.reps, done.reps) };
-  });
+  const base = targets.map((t, i) => baseFor(t, performedFor(previous, t, i)));
   // Bodyweight is judged on what was lifted: a 0 kg target done with a 5 kg belt is a weighted lift.
   const bodyweight = base.every((b) => b.weight === 0);
 
   // --- linear: weight only ------------------------------------------------------------------
-  // Every step adds the kg step to each set and leaves the reps exactly where the targets have them.
+  // Every step adds the kg step to each set and leaves the reps exactly where the targets have them
+  // (or where a heavier set, chosen on the day, left them).
   if (linear) {
     if (rule.increment <= 0) return { ...unchanged(targets, 'hold', null, 'muted'), range, from: previous.date };
+    const repsFor = (t: TargetSet, i: number) => {
+      const done = performedFor(previous, t, i);
+      return done && wentHeavier(t, done) ? done.reps : t.reps;
+    };
     return {
       kind: 'weight',
-      sets: base.map((b, i) => ({ id: b.id, weight: round(b.weight + rule.increment), reps: targets[i].reps })),
+      sets: base.map((b, i) => ({ id: b.id, weight: round(b.weight + rule.increment), reps: repsFor(targets[i], i) })),
       range,
       label: `+${fmtKg(rule.increment)}`,
       tone: 'up',
