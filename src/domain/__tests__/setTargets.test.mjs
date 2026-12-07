@@ -23,9 +23,22 @@ test('falling short on either field is below target: no push, cross shown', () =
   assert.equal(isBelowTarget(t(55, 10), t(60, 10)), true);
 });
 
-test('more weight but fewer reps still counts as below: a trade is not a beat', () => {
-  assert.equal(compareToTarget(t(65, 8), t(60, 10)), 'below');
-  assert.equal(pushedTarget(t(65, 8), t(60, 10)), null);
+test('more weight with fewer reps is a step up: it beats the target and becomes the new one', () => {
+  assert.equal(compareToTarget(t(65, 8), t(60, 10)), 'beaten');
+  assert.deepEqual(pushedTarget(t(65, 8), t(60, 10)), { weight: 65, reps: 8 });
+  assert.equal(isBelowTarget(t(65, 8), t(60, 10)), false);
+  // A heavier set needs at least one rep to count.
+  assert.equal(compareToTarget(t(65, 0), t(60, 10)), 'below');
+});
+
+test('raising the weight and then lowering the reps on the steppers keeps the template on the new numbers', () => {
+  // 60×10 target: weight + to 62.5 (pushes 62.5×10), then reps − to 8 (still heavier than 60×10).
+  const { live, prior } = replay(t(60, 10), t(60, 10), [t(62.5, 10), t(62.5, 9), t(62.5, 8)]);
+  assert.deepEqual(live, t(62.5, 8));
+  assert.deepEqual(prior, t(60, 10));
+  // ...and taking the weight back down to 60 with 8 reps is short again: the template goes back.
+  const back = replay(t(60, 10), t(60, 10), [t(62.5, 10), t(62.5, 8), t(60, 8)]);
+  assert.deepEqual(back.live, t(60, 10));
 });
 
 test('a set with no target (ad-hoc) is neither pushed nor crossed', () => {
@@ -64,10 +77,16 @@ test('one tap too many and back again leaves the template where it was', () => {
 });
 
 test('stepping up past the target then settling below it restores the original target', () => {
-  // The simulator case: 0 x 6 stepped to 10 kg, reps to 7, then reps down to 5.
-  const r = replay(t(0, 6), t(0, 6), [t(2.5, 6), t(5, 6), t(7.5, 6), t(10, 6), t(10, 7), t(10, 6), t(10, 5)]);
+  // 0 x 6 stepped to 10 kg, reps to 7, then reps down to 5 and the weight back to 0.
+  const r = replay(t(0, 6), t(0, 6), [t(2.5, 6), t(5, 6), t(7.5, 6), t(10, 6), t(10, 7), t(10, 6), t(10, 5), t(5, 5), t(0, 5)]);
   assert.deepEqual(r.live, t(0, 6));
-  assert.equal(compareToTarget(t(10, 5), r.live), 'below');
+  assert.equal(compareToTarget(t(0, 5), r.live), 'below');
+});
+
+test('the same steps stopping at 10 kg × 5 keep it: heavier with fewer reps is the new target', () => {
+  const r = replay(t(0, 6), t(0, 6), [t(2.5, 6), t(5, 6), t(7.5, 6), t(10, 6), t(10, 7), t(10, 6), t(10, 5)]);
+  assert.deepEqual(r.live, t(10, 5));
+  assert.deepEqual(r.prior, t(0, 6));
 });
 
 test('settling on a smaller beat still pushes, against the original target', () => {

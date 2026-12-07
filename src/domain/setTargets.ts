@@ -2,8 +2,10 @@
  * How a logged set compares with the target it was materialised from. Pure, unit-tested.
  *
  * Beating a target is taken at face value: the template is moved up to what you actually did, so
- * next time starts from there. Falling short is not: the set is marked instead (a red cross on
- * the day), the template keeps its target and progression leaves that exercise alone.
+ * next time starts from there. Going heavier counts as beating it even with fewer reps: choosing
+ * a bigger weight and doing what you can with it is a step up, and the next workouts build from
+ * there. Falling short is not: the set is marked instead (a red cross on the day), the template
+ * keeps its target and progression leaves that exercise alone.
  */
 
 export type Target = { weight: number; reps: number } | null;
@@ -16,10 +18,15 @@ const EPS = 0.001;
 
 export function compareToTarget(performed: Performed, target: Target): SetStatus {
   if (!target) return 'ad-hoc';
+  // Heavier, for at least one rep: a deliberate step up, whatever the reps.
+  if (heavier(performed, target)) return 'beaten';
   if (performed.weight < target.weight - EPS || performed.reps < target.reps) return 'below';
   if (performed.weight > target.weight + EPS || performed.reps > target.reps) return 'beaten';
   return 'met';
 }
+
+/** More weight than the target, for at least one rep. */
+export const heavier = (performed: Performed, target: Performed) => performed.weight > target.weight + EPS && performed.reps > 0;
 
 /** True when the set should show the "this one doesn't count" cross. */
 export const isBelowTarget = (performed: Performed, target: Target) => compareToTarget(performed, target) === 'below';

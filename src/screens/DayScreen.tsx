@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 // gesture-handler's ScrollView yields to the row drag in rearrange mode; the plain one cancels it.
 import { ScrollView } from 'react-native-gesture-handler';
 import { DateNav } from '../components/DateNav';
@@ -57,6 +57,9 @@ import { suggestedTemplateForDate } from '../domain/cycle';
 import { formatDuration, todayKey } from '../domain/dates';
 import { describeRule } from '../domain/progressionCore';
 import { lockInSuggestion } from '../domain/lockIn';
+import { finishWorkout } from '../domain/finishWorkout';
+import { isFinished } from '../db/repo/finish';
+import { PrimaryButton } from '../components/PrimaryButton';
 import { groupBySuperset, restKindFor, restSecondsFor, type RestKind } from '../domain/ordering';
 import { planTemplate, type PlannedExercise } from '../domain/progression';
 import { useSelectedDate } from '../state/selectedDate';
@@ -79,14 +82,32 @@ export function DayScreen() {
     setOpenProgression(null);
   }, [date]);
 
-  const { workout, exercises, suggestion, planned, templates, supersetRest } = useLiveQuery(() => {
+  const { workout, exercises, suggestion, planned, templates, supersetRest, finished } = useLiveQuery(() => {
     const workout = getWorkout(date);
     const exercises = workout ? getWorkoutExercises(workout.id) : [];
     // Only today gets a suggestion, and only until a template is locked in for it.
     const suggestion = isToday && !workout?.templateId ? suggestedTemplateForDate(date) : null;
     const planned = suggestion ? planTemplate(suggestion.id, date) : [];
-    return { workout, exercises, suggestion, planned, templates: listTemplates(), supersetRest: formatDuration(getSupersetRestSeconds()) };
+    return {
+      workout,
+      exercises,
+      suggestion,
+      planned,
+      templates: listTemplates(),
+      supersetRest: formatDuration(getSupersetRestSeconds()),
+      finished: workout?.templateId ? isFinished(date) : false,
+    };
   }, [date, isToday]);
+  // Finishing needs a template behind the day and something done in it.
+  const canFinish = !!workout?.templateId && exercises.some((e) => e.sets.some((st) => st.done));
+
+  /** Apply the day's progression now and say what the templates hold for next time. */
+  const finish = () => {
+    const summary = finishWorkout(date);
+    if (!summary) return;
+    const body = summary.lines.length > 0 ? summary.lines.join('\n') : 'Nothing to move on this time: the templates keep their numbers.';
+    Alert.alert(finished ? 'Templates updated' : 'Workout finished', summary.next ? `${body}\n\nNext up: ${summary.next}` : body);
+  };
   const templateCount = templates.length;
 
   /** The banner is a picker until the day is locked in: choose any template instead of the suggestion. */
@@ -519,6 +540,22 @@ export function DayScreen() {
         {exercises.length > 1 || planned.length > 1 ? (
           <DragHint dragging={dragging} style={styles.hint} hint="Hold an exercise to drag it into place." />
         ) : null}
+
+        {canFinish ? (
+          <View style={styles.finish}>
+            <PrimaryButton
+              label={finished ? 'Finished · update templates' : 'Finish workout'}
+              icon={finished ? 'checkmark-circle' : 'flag'}
+              variant={finished ? 'secondary' : 'primary'}
+              onPress={finish}
+            />
+            <Text style={styles.hint}>
+              {finished
+                ? 'Changed something since? Tap again and the templates are worked out afresh.'
+                : 'Moves each exercise on now, so the templates already show your next numbers.'}
+            </Text>
+          </View>
+        ) : null}
       </ScrollViewContainer>
     </View>
   );
@@ -541,6 +578,7 @@ const styles = StyleSheet.create({
   bannerText: { flex: 1, color: colors.textMuted, fontSize: 14 },
   bannerName: { color: colors.text, fontWeight: '700' },
   hint: { color: colors.textMuted, fontSize: 13, textAlign: 'center', paddingHorizontal: spacing.md },
+  finish: { gap: spacing.sm, marginTop: spacing.md },
   progressionRow: {
     flexDirection: 'row',
     alignItems: 'center',
