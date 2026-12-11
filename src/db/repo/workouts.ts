@@ -5,6 +5,7 @@ import type { PlannedExercise } from '../../domain/progression';
 import type { Progression } from './templates';
 import { syncTarget } from '../../domain/setTargets';
 import { defaultTimed, type Measure } from '../../domain/measure';
+import { firstAttempt, isTestKind, testResult, type TestKind, type TestResult } from '../../domain/exerciseTest';
 import { restoreFinish } from './finish';
 import type { Run } from '../../domain/progressionCore';
 import {
@@ -66,6 +67,8 @@ export type WorkoutExercise = {
   varietyEvery: number | null;
   /** Other templates whose copy of this exercise progresses with this one ("Push B"), null when not linked. */
   linkedWith: string | null;
+  /** Done as a one-off test today instead of its regular sets (the sets are the attempts); null = a regular run. */
+  testKind: TestKind | null;
   sets: WorkoutSet[];
 };
 
@@ -90,7 +93,7 @@ export function getWorkoutExercises(workoutId: number): WorkoutExercise[] {
               we.superset_group AS supersetGroup,
               te.progression, te.increment, te.every_runs AS everyRuns, te.rep_min AS repMin, te.rep_max AS repMax,
               te.variety_every AS varietyEvery,
-              ${LINKED_WITH} AS linkedWith
+              ${LINKED_WITH} AS linkedWith, we.test_kind AS testKind
          FROM workout_exercises we
          JOIN exercises e ON e.id = we.exercise_id
          LEFT JOIN template_exercises te ON te.id = we.template_exercise_id
@@ -98,7 +101,7 @@ export function getWorkoutExercises(workoutId: number): WorkoutExercise[] {
         ORDER BY we.position`,
       workoutId,
     )
-    .map((e) => ({ ...e, fromTemplate: e.fromTemplate === 1 }));
+    .map((e) => ({ ...e, fromTemplate: e.fromTemplate === 1, testKind: isTestKind(e.testKind) ? e.testKind : null }));
   const sets = db.getAllSync<Omit<WorkoutSet, 'done'> & { done: number; workoutExerciseId: number }>(
     `SELECT s.id, s.workout_exercise_id AS workoutExerciseId, s.position, s.weight, s.reps, s.done,
             s.template_set_id AS templateSetId, ts.target_weight AS targetWeight, ts.target_reps AS targetReps
@@ -117,7 +120,7 @@ export function getWorkoutExercises(workoutId: number): WorkoutExercise[] {
   }));
 }
 
-/** Most recently used weight/reps for an exercise, preferring sets that were actually completed. */
+/** Most recently used weight/reps for an exercise, preferring sets that were actually completed. Tests don't count: a 1RM single is no working set. */
 export function lastValuesForExercise(exerciseId: number, beforeDate?: string): { weight: number; reps: number } | null {
   const params: (string | number)[] = [exerciseId];
   let dateClause = '';
@@ -131,7 +134,7 @@ export function lastValuesForExercise(exerciseId: number, beforeDate?: string): 
          FROM sets s
          JOIN workout_exercises we ON we.id = s.workout_exercise_id
          JOIN workouts w ON w.id = we.workout_id
-        WHERE we.exercise_id = ? ${dateClause}
+        WHERE we.exercise_id = ? AND we.test_kind IS NULL ${dateClause}
         ORDER BY s.done DESC, w.date DESC, s.position DESC
         LIMIT 1`,
       ...params,
@@ -152,13 +155,14 @@ export function lastWorkoutsForTemplateBefore(templateId: number, date: string, 
 /**
  * Logged runs of one template exercise strictly before `date`, newest first, for progression to
  * read when that row is linked with another (see `planTemplate`). Only rows that are still that
- * exercise count: after a swap, the slot's old runs belong to the old exercise.
+ * exercise count: after a swap, the slot's old runs belong to the old exercise. A day it was
+ * tested instead is no run of it.
  */
 export function runsOfTemplateExercise(templateExerciseId: number, exerciseId: number, date: string, limit = 12): Run[] {
   const rows = db.getAllSync<{ weId: number; date: string; lockedAt: string | null }>(
     `SELECT we.id AS weId, w.date, w.locked_at AS lockedAt
        FROM workout_exercises we JOIN workouts w ON w.id = we.workout_id
-      WHERE we.template_exercise_id = ? AND we.exercise_id = ? AND w.template_id IS NOT NULL AND w.date < ?
+      WHERE we.template_exercise_id = ? AND we.exercise_id = ? AND we.test_kind IS NULL AND w.template_id IS NOT NULL AND w.date < ?
       ORDER BY w.date DESC LIMIT ?`,
     templateExerciseId,
     exerciseId,
@@ -551,6 +555,151 @@ export function swapDayExercise(workoutExerciseId: number, exerciseId: number, s
   db.withTransactionSync(() => {
     db.runSync('UPDATE workout_exercises SET exercise_id = ? WHERE id = ?', exerciseId, workoutExerciseId);
     db.runSync('UPDATE sets SET weight = ?, reps = ? WHERE workout_exercise_id = ? AND done = 0', sets.weight, sets.reps, workoutExerciseId);
+  });
+  notify();
+}
+
+// --- one-off tests (1RM / max reps) --------------------------------------------------------
+
+export type ExerciseTest = {
+  /** The day's row the test was done on. */
+  workoutExerciseId: number;
+  date: string;
+  exerciseId: number;
+  exerciseName: string;
+  category: Category;
+  measure: Measure;
+  kind: TestKind;
+  result: TestResult;
+};
+
+/**
+ * Every test with a result (an attempt ticked), newest first: one exercise's, or all of them.
+ * `before` keeps only tests from earlier days, for "last time" next to today's.
+ */
+export function listExerciseTests(filter: { exerciseId?: number; kind?: TestKind; before?: string } = {}): ExerciseTest[] {
+  const where = ['we.test_kind IS NOT NULL'];
+  const params: (string | number)[] = [];
+  if (filter.exerciseId !== undefined) {
+    where.push('we.exercise_id = ?');
+    params.push(filter.exerciseId);
+  }
+  if (filter.kind !== undefined) {
+    where.push('we.test_kind = ?');
+    params.push(filter.kind);
+  }
+  if (filter.before !== undefined) {
+    where.push('w.date < ?');
+    params.push(filter.before);
+  }
+  const rows = db.getAllSync<{
+    weId: number;
+    date: string;
+    exerciseId: number;
+    exerciseName: string;
+    category: Category;
+    measure: Measure;
+    kind: string;
+    weight: number | null;
+    reps: number | null;
+    done: number | null;
+  }>(
+    `SELECT we.id AS weId, w.date, we.exercise_id AS exerciseId, e.name AS exerciseName, e.category, e.measure,
+            we.test_kind AS kind, s.weight, s.reps, s.done
+       FROM workout_exercises we
+       JOIN workouts w ON w.id = we.workout_id
+       JOIN exercises e ON e.id = we.exercise_id
+       LEFT JOIN sets s ON s.workout_exercise_id = we.id
+      WHERE ${where.join(' AND ')}
+      ORDER BY w.date DESC, we.position, s.position`,
+    ...params,
+  );
+  const byRow = new Map<number, { head: (typeof rows)[number]; attempts: { weight: number; reps: number; done: boolean }[] }>();
+  for (const r of rows) {
+    if (!isTestKind(r.kind)) continue;
+    const entry = byRow.get(r.weId) ?? { head: r, attempts: [] };
+    if (r.weight !== null && r.reps !== null) entry.attempts.push({ weight: r.weight, reps: r.reps, done: r.done === 1 });
+    byRow.set(r.weId, entry);
+  }
+  const out: ExerciseTest[] = [];
+  for (const { head, attempts } of byRow.values()) {
+    const kind = head.kind as TestKind;
+    const result = testResult(kind, attempts);
+    if (!result) continue;
+    out.push({
+      workoutExerciseId: head.weId,
+      date: head.date,
+      exerciseId: head.exerciseId,
+      exerciseName: head.exerciseName,
+      category: head.category,
+      measure: head.measure,
+      kind,
+      result,
+    });
+  }
+  return out;
+}
+
+/**
+ * Do a day's exercise as a test instead of its regular sets: the sets planned for it make way for
+ * one attempt, started from the last test of that kind or what the plan implies (`firstAttempt`).
+ * Only before any of it is ticked, since ticked sets are a record of what was done; returns false
+ * and changes nothing otherwise. The template is not touched.
+ */
+export function startExerciseTest(workoutExerciseId: number, kind: TestKind): boolean {
+  const row = db.getFirstSync<{ exerciseId: number; date: string }>(
+    'SELECT we.exercise_id AS exerciseId, w.date FROM workout_exercises we JOIN workouts w ON w.id = we.workout_id WHERE we.id = ?',
+    workoutExerciseId,
+  );
+  if (!row) return false;
+  const sets = db.getAllSync<{ weight: number; reps: number; done: number }>(
+    'SELECT weight, reps, done FROM sets WHERE workout_exercise_id = ? ORDER BY position',
+    workoutExerciseId,
+  );
+  if (sets.some((s) => s.done === 1)) return false;
+  const last = listExerciseTests({ exerciseId: row.exerciseId, kind, before: row.date })[0]?.result ?? null;
+  // A row with no sets left (all removed by hand) starts from its last regular session instead.
+  const previous = sets.length > 0 ? null : lastValuesForExercise(row.exerciseId, row.date);
+  const planned = sets.length > 0 ? sets : previous ? [previous] : [];
+  const attempt = firstAttempt(kind, planned, last);
+  db.withTransactionSync(() => {
+    db.runSync('DELETE FROM sets WHERE workout_exercise_id = ?', workoutExerciseId);
+    db.runSync('UPDATE workout_exercises SET test_kind = ? WHERE id = ?', kind, workoutExerciseId);
+    insertSet(workoutExerciseId, 0, attempt.weight, attempt.reps);
+  });
+  notify();
+  return true;
+}
+
+/**
+ * Back to the regular sets: the attempts go, and the exercise gets the sets its template holds
+ * for it (which, the day being locked in, are today's plan), linked as a lock-in links them. An
+ * exercise added on the day has no template: it gets one set from its last regular session.
+ */
+export function endExerciseTest(workoutExerciseId: number) {
+  db.withTransactionSync(() => {
+    const row = db.getFirstSync<{ exerciseId: number; templateExerciseId: number | null; date: string; category: string; measure: Measure }>(
+      `SELECT we.exercise_id AS exerciseId, we.template_exercise_id AS templateExerciseId, w.date, e.category, e.measure
+         FROM workout_exercises we JOIN workouts w ON w.id = we.workout_id JOIN exercises e ON e.id = we.exercise_id
+        WHERE we.id = ?`,
+      workoutExerciseId,
+    );
+    if (!row) return;
+    db.runSync('DELETE FROM sets WHERE workout_exercise_id = ?', workoutExerciseId);
+    db.runSync('UPDATE workout_exercises SET test_kind = NULL WHERE id = ?', workoutExerciseId);
+    const targets =
+      row.templateExerciseId === null
+        ? []
+        : db.getAllSync<{ id: number; weight: number; reps: number }>(
+            'SELECT id, target_weight AS weight, target_reps AS reps FROM template_sets WHERE template_exercise_id = ? ORDER BY position',
+            row.templateExerciseId,
+          );
+    if (targets.length > 0) {
+      targets.forEach((t, i) => insertSet(workoutExerciseId, i, t.weight, t.reps, false, t.id));
+    } else {
+      const last = lastValuesForExercise(row.exerciseId, row.date);
+      insertSet(workoutExerciseId, 0, last?.weight ?? 0, last?.reps ?? (row.measure === 'time' ? defaultTimed(row.category).seconds : 10));
+    }
   });
   notify();
 }

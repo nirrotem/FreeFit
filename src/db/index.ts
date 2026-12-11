@@ -574,6 +574,11 @@ const MIGRATIONS: (() => void)[] = [
       `);
     }
   },
+
+  // v31: one-off strength tests. On a day, an exercise can be done as a test instead of its
+  // regular sets: '1rm' (heaviest single) or 'max' (most reps, or longest time). The row's sets
+  // are the attempts; progression skips the row, so the test neither moves nor holds the targets.
+  () => addColumn('workout_exercises', 'test_kind', 'TEXT'),
 ];
 
 export function migrate() {

@@ -8,8 +8,9 @@ import { LineChart, type ChartPoint } from '../components/LineChart';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { useLiveQuery } from '../db/live';
 import { getExercise } from '../db/repo/exercises';
-import { allStrengthSessions, exercisesWithHistory, sessionsForExercise } from '../db/repo/workouts';
-import { formatDuration, relativeLabel } from '../domain/dates';
+import { allStrengthSessions, exercisesWithHistory, listExerciseTests, sessionsForExercise } from '../db/repo/workouts';
+import { formatDuration, formatShortDate, relativeLabel } from '../domain/dates';
+import { bestTests, describeResult, testName } from '../domain/exerciseTest';
 import { seriesFor, trend, type SessionPoint } from '../domain/progressStats';
 import type { RootScreenProps } from '../navigation/types';
 import { colors, radius, spacing } from '../theme';
@@ -43,7 +44,7 @@ export function ProgressScreen({ navigation, route }: RootScreenProps<'Progress'
   const { exerciseId } = route.params ?? {};
   const [metric, setMetric] = useState<MetricKey>('oneRepMax');
 
-  const { series, title, subtitle, others, timed } = useLiveQuery(() => {
+  const { series, title, subtitle, others, timed, tests } = useLiveQuery(() => {
     if (exerciseId !== undefined) {
       const all = exercisesWithHistory();
       const me = all.find((e) => e.exerciseId === exerciseId);
@@ -53,6 +54,7 @@ export function ProgressScreen({ navigation, route }: RootScreenProps<'Progress'
         subtitle: me ? `${me.sessions} session${me.sessions === 1 ? '' : 's'}` : '',
         others: all.filter((e) => e.exerciseId !== exerciseId),
         timed: getExercise(exerciseId)?.measure === 'time',
+        tests: listExerciseTests({ exerciseId }),
       };
     }
     const sessions = allStrengthSessions();
@@ -62,8 +64,10 @@ export function ProgressScreen({ navigation, route }: RootScreenProps<'Progress'
       subtitle: 'Every logged workout',
       others: exercisesWithHistory(),
       timed: false,
+      tests: listExerciseTests(),
     };
   }, [exerciseId]);
+  const best = bestTests(tests, (t) => t.workoutExerciseId);
 
   const bodyweight = series.length > 0 && series.every((p: SessionPoint) => p.weight === 0);
   const offered: readonly { key: MetricKey; label: string; unit: string }[] = timed ? TIMED_METRICS : bodyweight ? BODYWEIGHT_METRICS : METRICS;
@@ -141,6 +145,34 @@ export function ProgressScreen({ navigation, route }: RootScreenProps<'Progress'
           </>
         )}
 
+        {tests.length > 0 ? (
+          <View style={styles.others}>
+            {/* One-off 1RM / max-reps tests done in a workout, newest first. */}
+            <Text style={styles.othersLabel}>Tests</Text>
+            {tests.map((t) => (
+              <Pressable
+                key={t.workoutExerciseId}
+                disabled={exerciseId !== undefined}
+                onPress={() => navigation.replace('Progress', { exerciseId: t.exerciseId })}
+                style={({ pressed }) => [styles.otherRow, pressed && styles.pressed]}
+              >
+                <Ionicons name="trophy-outline" size={16} color={best.has(t.workoutExerciseId) ? colors.orange : colors.textMuted} />
+                <View style={styles.testText}>
+                  <Text style={styles.testValue} numberOfLines={1}>
+                    {describeResult(t.kind, t.result, t.measure)}
+                    {best.has(t.workoutExerciseId) ? <Text style={styles.testBest}>  best</Text> : null}
+                  </Text>
+                  <Text style={styles.otherSub} numberOfLines={1}>
+                    {exerciseId === undefined ? `${t.exerciseName} · ` : ''}
+                    {testName(t.kind, t.measure)}
+                  </Text>
+                </View>
+                <Text style={styles.otherSub}>{formatShortDate(t.date)}</Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+
         {others.length > 0 ? (
           <View style={styles.others}>
             <Text style={styles.othersLabel}>{exerciseId === undefined ? 'By exercise' : 'Other exercises'}</Text>
@@ -195,4 +227,7 @@ const styles = StyleSheet.create({
   },
   otherName: { flex: 1, color: colors.text, fontSize: 16 },
   otherSub: { color: colors.textMuted, fontSize: 13 },
+  testText: { flex: 1, gap: 2 },
+  testValue: { color: colors.text, fontSize: 16 },
+  testBest: { color: colors.orange, fontSize: 13, fontWeight: '700' },
 });

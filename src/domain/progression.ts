@@ -45,11 +45,14 @@ function outcomesBefore(templateId: number, date: string): PlannedExercise[] {
   return getTemplateExercises(templateId).map((te) => {
     const own: Run[] = [];
     for (const w of runs) {
+      // A day the exercise was tested instead (1RM, max reps) is no run of it: progression neither
+      // moves on nor counts a miss for it, as if it hadn't been on that day.
+      const regular = w.exercises.filter((e) => e.testKind === null);
       // Prefer the exact template row; fall back to exercise identity for rows logged before v6.
       // Matched on the exercise too: after a swap the slot's old runs belong to the old exercise.
       const we =
-        w.exercises.find((e) => e.templateExerciseId === te.id && e.exerciseId === te.exerciseId) ??
-        w.exercises.find((e) => e.fromTemplate && e.templateExerciseId === null && e.exerciseId === te.exerciseId);
+        regular.find((e) => e.templateExerciseId === te.id && e.exerciseId === te.exerciseId) ??
+        regular.find((e) => e.fromTemplate && e.templateExerciseId === null && e.exerciseId === te.exerciseId);
       if (we) own.push({ date: w.date, lockedAt: w.lockedAt, sets: we.sets.map((s) => ({ weight: s.weight, reps: s.reps, done: s.done, templateSetId: s.templateSetId })) });
     }
     // A linked exercise reads its partners' runs as well (they hold the same targets), so a good

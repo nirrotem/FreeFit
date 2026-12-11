@@ -24,7 +24,8 @@ type Props = {
   badge?: string | null;
   /** A line under the title ("Replaces Overhead Press"). */
   note?: string | null;
-  badgeTone?: 'up' | 'down' | 'muted';
+  /** 'test': the exercise is done as a one-off test today (1RM, max reps). */
+  badgeTone?: 'up' | 'down' | 'muted' | 'test';
   /** No side margins: for cards drawn inside a `SupersetGroup` bracket. */
   flush?: boolean;
   /** First-run tips for the first card of a list: its ⋯ menu, and holding it to drag. */
@@ -36,6 +37,7 @@ const TONE = {
   up: { color: colors.green, icon: 'trending-up' as const },
   down: { color: colors.orange, icon: 'trending-down' as const },
   muted: { color: colors.textMuted, icon: 'remove' as const },
+  test: { color: colors.orange, icon: 'trophy-outline' as const },
 };
 
 export function ExerciseCard({ title, category, faded, allDone, onMenu, onLongPress, badge, badgeTone = 'up', note, flush, tips, children }: Props) {

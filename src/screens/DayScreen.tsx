@@ -41,20 +41,26 @@ import { offerSwap } from '../components/swapMenu';
 import { linkMenuOptions, linkNote } from '../components/linkMenu';
 import {
   addSet,
+  endExerciseTest,
   getWorkout,
   getWorkoutExercises,
+  listExerciseTests,
   lockInTemplate,
   removeSet,
   removeWorkoutExercise,
+  startExerciseTest,
   swapDayExercise,
   toggleSetDone,
   updateSet,
+  type ExerciseTest,
   type WorkoutExercise,
   type WorkoutSet,
 } from '../db/repo/workouts';
+import { beats, describeResult, testKindsFor, testName, testResult, type TestKind } from '../domain/exerciseTest';
+import type { Measure } from '../domain/measure';
 import { chooseTemplateFor } from '../domain/chooseTemplate';
 import { suggestedTemplateForDate } from '../domain/cycle';
-import { formatDuration, todayKey } from '../domain/dates';
+import { formatDuration, formatShortDate, todayKey } from '../domain/dates';
 import { describeRule } from '../domain/progressionCore';
 import { lockInSuggestion } from '../domain/lockIn';
 import { finishWorkout } from '../domain/finishWorkout';
@@ -82,9 +88,14 @@ export function DayScreen() {
     setOpenProgression(null);
   }, [date]);
 
-  const { workout, exercises, suggestion, planned, templates, supersetRest, finished } = useLiveQuery(() => {
+  const { workout, exercises, suggestion, planned, templates, supersetRest, finished, lastTests } = useLiveQuery(() => {
     const workout = getWorkout(date);
     const exercises = workout ? getWorkoutExercises(workout.id) : [];
+    // What each exercise tested today did the last time it was tested the same way.
+    const lastTests = new Map<number, ExerciseTest | null>();
+    for (const ex of exercises) {
+      if (ex.testKind) lastTests.set(ex.id, listExerciseTests({ exerciseId: ex.exerciseId, kind: ex.testKind, before: date })[0] ?? null);
+    }
     // Only today gets a suggestion, and only until a template is locked in for it.
     const suggestion = isToday && !workout?.templateId ? suggestedTemplateForDate(date) : null;
     const planned = suggestion ? planTemplate(suggestion.id, date) : [];
@@ -96,6 +107,7 @@ export function DayScreen() {
       templates: listTemplates(),
       supersetRest: formatDuration(getSupersetRestSeconds()),
       finished: workout?.templateId ? isFinished(date) : false,
+      lastTests,
     };
   }, [date, isToday]);
   // Finishing needs a template behind the day and something done in it.
@@ -227,15 +239,44 @@ export function DayScreen() {
     return last !== null && last >= date ? null : last;
   };
   const swapOption = (ex: WorkoutExercise) =>
-    ex.sets.some((s) => s.done)
+    ex.sets.some((s) => s.done) || ex.testKind
       ? []
       : [{ label: 'Swap for a similar one…', onPress: () => offerSwap(ex, Math.max(0, ...ex.sets.map((s) => s.weight)), (sw) => applySwap(ex, sw)) }];
+
+  /**
+   * A one-off test instead of today's regular sets: offered until a set is ticked (ticked sets
+   * are a record of a regular run). `start` turns the day's row into the test.
+   */
+  const testOptions = (measure: Measure, start: (kind: TestKind) => void) =>
+    testKindsFor(measure).map((kind) => {
+      const name = testName(kind, measure);
+      return { label: `Do a ${name.charAt(0).toLowerCase()}${name.slice(1)} instead`, onPress: () => start(kind) };
+    });
+
+  /** Back to the regular sets; attempts already ticked are a result, so that asks first. */
+  const endTest = (ex: WorkoutExercise) => {
+    if (!ex.sets.some((s) => s.done)) return endExerciseTest(ex.id);
+    Alert.alert('Back to regular sets?', `The ${testName(ex.testKind!, ex.measure)} result from today will be deleted.`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete result', style: 'destructive', onPress: () => endExerciseTest(ex.id) },
+    ]);
+  };
+
+  /** The rows a test brings to the ⋯ menu: switching into one, or back out of it. */
+  const testMenuOptions = (ex: WorkoutExercise) =>
+    ex.testKind
+      ? [{ label: 'Back to regular sets', onPress: () => endTest(ex) }]
+      : ex.sets.some((s) => s.done)
+        ? []
+        : testOptions(ex.measure, (kind) => startExerciseTest(ex.id, kind));
 
   const exerciseMenu = (ex: WorkoutExercise) => {
     tipDone('cardMenu');
     showMenu(ex.exerciseName, [
-      { label: 'Add set', onPress: () => addSet(ex.id, true) },
+      // A test's attempts are today's only: an extra one isn't a set the template should gain.
+      ex.testKind ? { label: 'Add attempt', onPress: () => addSet(ex.id, false) } : { label: 'Add set', onPress: () => addSet(ex.id, true) },
       ...swapOption(ex),
+      ...testMenuOptions(ex),
       { label: 'Progress', onPress: () => navigation.navigate('Progress', { exerciseId: ex.exerciseId }) },
       ...restMenuOptions(ex),
       ...supersetMenuOptions(
@@ -274,6 +315,8 @@ export function DayScreen() {
         onPress: () =>
           offerSwap(te, Math.max(0, ...te.planned.map((s) => s.weight)), (sw) => onPlanned(te.id, (ex) => applySwap(ex, sw))),
       },
+      // Testing it is an edit of today: the day locks in, then that exercise becomes the test.
+      ...testOptions(te.measure, (kind) => onPlanned(te.id, (ex) => startExerciseTest(ex.id, kind))),
       { label: 'Progress', onPress: () => navigation.navigate('Progress', { exerciseId: te.exerciseId }) },
       // The rest belongs to the template, not to today, so setting it doesn't lock the day in.
       ...restMenuOptions({ templateExerciseId: te.id, exerciseName: te.exerciseName }),
@@ -309,12 +352,15 @@ export function DayScreen() {
     // at the first timed exercise, wherever it is.
     const first = ex.id === exercises[0]?.id;
     const firstTimed = ex.id === exercises.find((e) => e.measure === 'time')?.id;
+    const test = ex.testKind;
     return (
       <ExerciseCard
         key={ex.id}
         title={ex.exerciseName}
         category={ex.category}
-        note={joinNotes(restNote(ex.restSeconds), linkNote(ex.linkedWith))}
+        badge={test ? testName(test, ex.measure) : null}
+        badgeTone={test ? 'test' : undefined}
+        note={test ? restNote(ex.restSeconds) : joinNotes(restNote(ex.restSeconds), linkNote(ex.linkedWith))}
         allDone={ex.sets.length > 0 && ex.sets.every((s) => s.done)}
         onMenu={() => exerciseMenu(ex)}
         onLongPress={drag}
@@ -333,7 +379,8 @@ export function DayScreen() {
             targetReps={set.targetReps}
             measure={ex.measure}
             category={ex.category}
-            onPlay={ex.measure === 'time' ? () => playSet(ex, set) : undefined}
+            // A max-time test runs until you stop, not down to a number: the time is typed in.
+            onPlay={ex.measure === 'time' && !test ? () => playSet(ex, set) : undefined}
             remaining={runningSetId === set.id ? timer.remaining : undefined}
             tips={
               setIndex === 0 && (first || firstTimed)
@@ -350,11 +397,13 @@ export function DayScreen() {
             onChangeReps={(reps) => updateSet(set.id, { reps })}
             onRemove={() => {
               setExpandedSetId(null);
-              removeSet(set.id, true);
+              removeSet(set.id, !test);
             }}
           />
         ))}
-        {ex.sets.length === 0 ? (
+        {test ? (
+          testFooter(ex, test)
+        ) : ex.sets.length === 0 ? (
           <Pressable onPress={() => addSet(ex.id, true)} style={styles.addSetRow}>
             <Text style={styles.addSetText}>+ Add set</Text>
           </Pressable>
@@ -365,12 +414,45 @@ export function DayScreen() {
   };
 
   /**
+   * Under a test's attempts: another attempt, what the test came to so far, and the last test of
+   * the same kind to measure it against. The result is kept with the day, so it is saved as soon
+   * as an attempt is ticked; the Progress screen lists every test by date.
+   */
+  const testFooter = (ex: WorkoutExercise, kind: TestKind) => {
+    const result = testResult(kind, ex.sets);
+    const last = lastTests.get(ex.id) ?? null;
+    const lastText = last ? `Last test ${describeResult(kind, last.result, ex.measure)} · ${formatShortDate(last.date)}` : 'First test of this kind';
+    const better = result && last ? beats(kind, result, last.result) : null;
+    return (
+      <View>
+        <Pressable onPress={() => addSet(ex.id, false)} style={styles.addSetRow}>
+          <Text style={styles.addSetText}>+ Add attempt</Text>
+        </Pressable>
+        <View style={styles.testResult}>
+          <Ionicons name="trophy-outline" size={16} color={result ? colors.orange : colors.textMuted} />
+          <View style={styles.testResultText}>
+            <Text style={[styles.testResultValue, !result && styles.testResultPending]}>
+              {result
+                ? `Result: ${describeResult(kind, result, ex.measure)}${better ? '  ↑ new best' : ''}`
+                : kind === '1rm'
+                  ? 'Tick each attempt you made: the heaviest one is the result.'
+                  : 'Set the reps you got, then tick it.'}
+            </Text>
+            <Text style={styles.testResultSub}>{lastText}. Progression skips today for this exercise.</Text>
+          </View>
+        </View>
+      </View>
+    );
+  };
+
+  /**
    * The exercise's overload rule, changeable from the day itself: it belongs to the template
    * row behind this exercise, so ad-hoc exercises (which have none) don't show it.
    */
   const progressionDropdown = (ex: WorkoutExercise) => {
     // Progression counts reps; a timed exercise moves on when a set beats its time instead.
-    if (ex.templateExerciseId === null || ex.progression === null || ex.measure === 'time') return null;
+    // A test day leaves the rule alone, so it isn't offered there either.
+    if (ex.templateExerciseId === null || ex.progression === null || ex.measure === 'time' || ex.testKind) return null;
     const open = openProgression === ex.id;
     const on = ex.progression !== 'none';
     const increment = ex.increment ?? 2.5;
@@ -594,4 +676,17 @@ const styles = StyleSheet.create({
   progressionLabel: { flex: 1, color: colors.textMuted, fontSize: 13 },
   addSetRow: { paddingVertical: spacing.md, alignItems: 'center' },
   addSetText: { color: colors.accent, fontSize: 16, fontWeight: '600' },
+  testResult: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+  },
+  testResultText: { flex: 1, gap: 2 },
+  testResultValue: { color: colors.text, fontSize: 15, fontWeight: '600' },
+  testResultPending: { color: colors.textMuted, fontWeight: '400' },
+  testResultSub: { color: colors.textMuted, fontSize: 13 },
 });

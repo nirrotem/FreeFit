@@ -66,7 +66,7 @@ function lastWeight(exerciseId: number): number | null {
   return (
     db.getFirstSync<{ weight: number }>(
       `SELECT s.weight FROM sets s JOIN workout_exercises we ON we.id = s.workout_exercise_id JOIN workouts w ON w.id = we.workout_id
-        WHERE we.exercise_id = ? AND s.done = 1 ORDER BY w.date DESC, s.weight DESC LIMIT 1`,
+        WHERE we.exercise_id = ? AND s.done = 1 AND we.test_kind IS NULL ORDER BY w.date DESC, s.weight DESC LIMIT 1`,
       exerciseId,
     )?.weight ?? null
   );

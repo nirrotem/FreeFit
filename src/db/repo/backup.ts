@@ -4,6 +4,7 @@ import { parseCsvRecords, toCsv } from '../../domain/csv';
 import { activeScheduleId } from './schedules';
 import { dissolveLoneLinks } from './templates';
 import { measureFor } from '../../domain/measure';
+import { isTestKind } from '../../domain/exerciseTest';
 import { todayKey } from '../../domain/dates';
 import { finishWorkout } from '../../domain/finishWorkout';
 import { nameKey as key, planForDay, progressedFromRuns, targetSetOwners, varietyFromRuns } from '../../domain/restore';
@@ -220,8 +221,9 @@ function historyRows(): Row[] {
       ORDER BY w.date`,
   )) {
     rows.push({ record: 'workout', date: w.date, parent: w.template, schedule: w.schedule });
-    for (const set of db.getAllSync<{ name: string; category: string; ex_pos: number; set_pos: number; weight: number; reps: number; done: number }>(
-      `SELECT e.name, e.category, we.position AS ex_pos, s.position AS set_pos, s.weight, s.reps, s.done
+    // A set of an exercise done as a test that day (1RM, max reps) carries the test's kind.
+    for (const set of db.getAllSync<{ name: string; category: string; ex_pos: number; set_pos: number; weight: number; reps: number; done: number; test: string | null }>(
+      `SELECT e.name, e.category, we.position AS ex_pos, s.position AS set_pos, s.weight, s.reps, s.done, we.test_kind AS test
          FROM sets s
          JOIN workout_exercises we ON we.id = s.workout_exercise_id
          JOIN exercises e ON e.id = we.exercise_id
@@ -238,6 +240,7 @@ function historyRows(): Row[] {
         weight: set.weight,
         reps: set.reps,
         done: bool(set.done),
+        kind: set.test,
       });
     }
   }
@@ -712,11 +715,12 @@ export function importCsv(text: string, options: ImportOptions = {}): ImportSumm
       if (weId === undefined) {
         weId = Number(
           db.runSync(
-            'INSERT INTO workout_exercises (workout_id, exercise_id, position, from_template) VALUES (?, ?, ?, ?)',
+            'INSERT INTO workout_exercises (workout_id, exercise_id, position, from_template, test_kind) VALUES (?, ?, ?, ?, ?)',
             workoutId,
             exerciseId(r.name, r.category || 'Back'),
             num(r.position),
             0,
+            isTestKind(r.kind) ? r.kind : null,
           ).lastInsertRowId,
         );
         exerciseRowIds.set(rowKey, weId);
@@ -749,8 +753,8 @@ export function importCsv(text: string, options: ImportOptions = {}): ImportSumm
         templateId,
       );
       const taken = new Set<number>();
-      for (const we of db.getAllSync<{ id: number; exercise_id: number }>(
-        'SELECT id, exercise_id FROM workout_exercises WHERE workout_id = ? ORDER BY position',
+      for (const we of db.getAllSync<{ id: number; exercise_id: number; test_kind: string | null }>(
+        'SELECT id, exercise_id, test_kind FROM workout_exercises WHERE workout_id = ? ORDER BY position',
         workoutId,
       )) {
         const te = rows.find((row) => row.exercise_id === we.exercise_id && !taken.has(row.id));
@@ -761,6 +765,8 @@ export function importCsv(text: string, options: ImportOptions = {}): ImportSumm
         }
         taken.add(te.id);
         db.runSync('UPDATE workout_exercises SET template_exercise_id = ?, from_template = 1 WHERE id = ?', te.id, we.id);
+        // A test's attempts are no run of the template's sets, so they aren't paired with them.
+        if (we.test_kind !== null) continue;
         const targets = db.getAllSync<{ id: number }>('SELECT id FROM template_sets WHERE template_exercise_id = ? ORDER BY position', te.id);
         db.getAllSync<{ id: number }>('SELECT id FROM sets WHERE workout_exercise_id = ? ORDER BY position', we.id).forEach((set, i) => {
           if (targets[i]) db.runSync('UPDATE sets SET template_set_id = ? WHERE id = ?', targets[i].id, set.id);
@@ -774,7 +780,7 @@ export function importCsv(text: string, options: ImportOptions = {}): ImportSumm
       const runs = db
         .getAllSync<{ date: string }>(
           `SELECT DISTINCT w.date FROM workout_exercises we JOIN workouts w ON w.id = we.workout_id
-            WHERE we.template_exercise_id = ? ORDER BY w.date DESC`,
+            WHERE we.template_exercise_id = ? AND we.test_kind IS NULL ORDER BY w.date DESC`,
           row.id,
         )
         .map((r) => r.date);

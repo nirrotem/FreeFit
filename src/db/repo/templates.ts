@@ -267,7 +267,7 @@ export function addExerciseToTemplate(templateId: number, exerciseId: number) {
       `SELECT s.weight FROM sets s
          JOIN workout_exercises we ON we.id = s.workout_exercise_id
          JOIN workouts w ON w.id = we.workout_id
-        WHERE we.exercise_id = ? ORDER BY s.done DESC, w.date DESC, s.position DESC LIMIT 1`,
+        WHERE we.exercise_id = ? AND we.test_kind IS NULL ORDER BY s.done DESC, w.date DESC, s.position DESC LIMIT 1`,
       exerciseId,
     );
     const ex = db.getFirstSync<{ name: string; category: Category; measure: Measure }>('SELECT name, category, measure FROM exercises WHERE id = ?', exerciseId);
