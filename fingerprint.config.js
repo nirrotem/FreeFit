@@ -12,4 +12,7 @@ module.exports = {
     SourceSkips.ExpoConfigExtraSection |
     SourceSkips.PackageJsonScriptsAll |
     SourceSkips.GitIgnore,
+  // patch-package patches to pure-JavaScript libraries: they reach the phone in the bundle, like
+  // any other JS change. A patch to a library with native code must NOT be listed here.
+  ignorePaths: ['patches/react-native-reorderable-list+*.patch'],
 };
