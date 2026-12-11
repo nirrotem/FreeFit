@@ -1,5 +1,6 @@
 import { finishDay } from '../db/repo/finish';
-import { getWorkout } from '../db/repo/workouts';
+import { getWorkout, getWorkoutExercises } from '../db/repo/workouts';
+import { describeResult, testName, testResult } from './exerciseTest';
 import { suggestedTemplateForDate } from './cycle';
 import { addDays } from './dates';
 import { describeSets } from './linkedHistory';
@@ -18,8 +19,9 @@ export type FinishSummary = {
  * judges the day again, which is how a set ticked after finishing still counts.
  */
 export function finishWorkout(date: string): FinishSummary | null {
-  const templateId = getWorkout(date)?.templateId ?? null;
-  if (templateId === null) return null;
+  const workout = getWorkout(date);
+  const templateId = workout?.templateId ?? null;
+  if (!workout || templateId === null) return null;
   const results = finishDay(date, templateId, () => outcomesAfter(templateId, date));
   const lines = results
     .filter((r) => r.outcome.label)
@@ -27,5 +29,11 @@ export function finishWorkout(date: string): FinishSummary | null {
       const next = r.outcome.changes ? ` · ${describeSets(r.outcome.sets)}` : '';
       return `${r.exerciseName}: ${r.outcome.label}${next}`;
     });
+  // Tests leave the templates alone; their results are what the day has to say about them.
+  for (const ex of getWorkoutExercises(workout.id)) {
+    if (!ex.testKind) continue;
+    const result = testResult(ex.testKind, ex.sets);
+    if (result) lines.push(`${ex.exerciseName}: ${testName(ex.testKind, ex.measure)} · ${describeResult(ex.testKind, result, ex.measure)}`);
+  }
   return { lines, next: suggestedTemplateForDate(addDays(date, 1))?.name ?? null };
 }
