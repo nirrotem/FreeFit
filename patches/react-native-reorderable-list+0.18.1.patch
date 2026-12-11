@@ -1,0 +1,72 @@
+diff --git a/node_modules/react-native-reorderable-list/lib/commonjs/components/ReorderableListCore.js b/node_modules/react-native-reorderable-list/lib/commonjs/components/ReorderableListCore.js
+index 05e1cdb..87af6b8 100644
+--- a/node_modules/react-native-reorderable-list/lib/commonjs/components/ReorderableListCore.js
++++ b/node_modules/react-native-reorderable-list/lib/commonjs/components/ReorderableListCore.js
+@@ -698,10 +698,12 @@ const ReorderableListCore = ({
+   const combinedGesture = (0, _react.useMemo)(() => {
+     // Android is able to handle nested scroll view, but not the full size ones like iOS.
+     if (outerScrollGesture && !(_reactNative.Platform.OS === 'android' && scrollable)) {
+-      return _reactNativeGestureHandler.Gesture.Simultaneous(outerScrollGesture, gestureHandler);
++      // FreeFit patch: run alongside the container's scroll gesture by reference instead of
++      // composing that gesture object into this list's own detector (see src/components/ReorderableListCore.tsx).
++      return _reactNativeGestureHandler.Gesture.Simultaneous(_reactNativeGestureHandler.Gesture.Native().simultaneousWithExternalGesture(outerScrollGesture), panGestureHandlerWithPropOptions.simultaneousWithExternalGesture(outerScrollGesture));
+     }
+     return gestureHandler;
+-  }, [scrollable, outerScrollGesture, gestureHandler]);
++  }, [scrollable, outerScrollGesture, gestureHandler, panGestureHandlerWithPropOptions]);
+   const composedScrollHandler = (0, _reactNativeReanimated.useComposedEventHandler)([handleScroll, onScroll || null]);
+   const renderAnimatedCell = (0, _hooks.useStableCallback)(({
+     cellKey,
+diff --git a/node_modules/react-native-reorderable-list/lib/module/components/ReorderableListCore.js b/node_modules/react-native-reorderable-list/lib/module/components/ReorderableListCore.js
+index 794a065..6e64cef 100644
+--- a/node_modules/react-native-reorderable-list/lib/module/components/ReorderableListCore.js
++++ b/node_modules/react-native-reorderable-list/lib/module/components/ReorderableListCore.js
+@@ -690,10 +690,12 @@ const ReorderableListCore = ({
+   const combinedGesture = useMemo(() => {
+     // Android is able to handle nested scroll view, but not the full size ones like iOS.
+     if (outerScrollGesture && !(Platform.OS === 'android' && scrollable)) {
+-      return Gesture.Simultaneous(outerScrollGesture, gestureHandler);
++      // FreeFit patch: run alongside the container's scroll gesture by reference instead of
++      // composing that gesture object into this list's own detector (see src/components/ReorderableListCore.tsx).
++      return Gesture.Simultaneous(Gesture.Native().simultaneousWithExternalGesture(outerScrollGesture), panGestureHandlerWithPropOptions.simultaneousWithExternalGesture(outerScrollGesture));
+     }
+     return gestureHandler;
+-  }, [scrollable, outerScrollGesture, gestureHandler]);
++  }, [scrollable, outerScrollGesture, gestureHandler, panGestureHandlerWithPropOptions]);
+   const composedScrollHandler = useComposedEventHandler([handleScroll, onScroll || null]);
+   const renderAnimatedCell = useStableCallback(({
+     cellKey,
+diff --git a/node_modules/react-native-reorderable-list/src/components/ReorderableListCore.tsx b/node_modules/react-native-reorderable-list/src/components/ReorderableListCore.tsx
+index 81bdff2..c65e47f 100644
+--- a/node_modules/react-native-reorderable-list/src/components/ReorderableListCore.tsx
++++ b/node_modules/react-native-reorderable-list/src/components/ReorderableListCore.tsx
+@@ -1112,11 +1112,27 @@ const ReorderableListCore = <T,>(
+   const combinedGesture = useMemo(() => {
+     // Android is able to handle nested scroll view, but not the full size ones like iOS.
+     if (outerScrollGesture && !(Platform.OS === 'android' && scrollable)) {
+-      return Gesture.Simultaneous(outerScrollGesture, gestureHandler);
++      // FreeFit patch: run alongside the container's scroll gesture by reference, instead of
++      // composing that gesture object into this list's own GestureDetector. Gesture Handler can't
++      // share one gesture instance between detectors: every detector that attaches it gives it a
++      // new handler tag, and a nested list that unmounted dropped the tag the ScrollViewContainer
++      // was using. The screen then lost its native scroll handler and stopped scrolling whenever
++      // a swipe started on a card, until the app was restarted.
++      return Gesture.Simultaneous(
++        Gesture.Native().simultaneousWithExternalGesture(outerScrollGesture),
++        panGestureHandlerWithPropOptions.simultaneousWithExternalGesture(
++          outerScrollGesture,
++        ),
++      );
+     }
+ 
+     return gestureHandler;
+-  }, [scrollable, outerScrollGesture, gestureHandler]);
++  }, [
++    scrollable,
++    outerScrollGesture,
++    gestureHandler,
++    panGestureHandlerWithPropOptions,
++  ]);
+ 
+   const composedScrollHandler = useComposedEventHandler([
+     handleScroll,
