@@ -159,8 +159,8 @@ class WorkoutView extends WatchUi.View {
         write(dc, 0.62, Graphics.FONT_TINY, MUTED, fitted == null ? detail : fitted);
     }
 
-    //! An exercise's name, on two smaller lines if it doesn't fit on one. Narrower than the screen
-    //! is there: the upper button's hint sits beside it.
+    //! An exercise's name, on two lines in the largest font it fits in if one line is too short.
+    //! Narrower than the screen is there: the upper button's hint sits beside it.
     private function title(dc as Dc, at as Float, text as String) as Void {
         var width = (dc.getWidth() * 0.62).toNumber();
         if (dc.getTextWidthInPixels(text, Graphics.FONT_SMALL) <= width) {
@@ -168,7 +168,11 @@ class WorkoutView extends WatchUi.View {
             return;
         }
         var font = Graphics.FONT_TINY;
-        var fitted = Graphics.fitTextToArea(text, font, width, dc.getFontHeight(font) * 2 + 4, true);
+        var fitted = Graphics.fitTextToArea(text, font, width, dc.getFontHeight(font) * 2 + 4, false);
+        if (fitted == null) {
+            font = Graphics.FONT_XTINY;
+            fitted = Graphics.fitTextToArea(text, font, width, dc.getFontHeight(font) * 2 + 4, true);
+        }
         dc.setColor(WHITE, Graphics.COLOR_TRANSPARENT);
         dc.drawText(dc.getWidth() / 2, (dc.getHeight() * at).toNumber(), font, fitted == null ? text : fitted, CENTER);
     }
