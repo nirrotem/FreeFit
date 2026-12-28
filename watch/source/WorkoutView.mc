@@ -102,10 +102,10 @@ class WorkoutView extends WatchUi.View {
                 write(dc, 0.625, Graphics.FONT_TINY, WHITE, name);
             } else {
                 // On two small lines; the rest makes room.
-                down = 0.02;
+                down = 0.03;
                 var font = Graphics.FONT_XTINY;
                 var fitted = Graphics.fitTextToArea(name, font, chord(dc, 0.68), dc.getFontHeight(font) * 2 + 4, true);
-                lines(dc, 0.5, 0.63, font, fitted == null ? name : fitted);
+                lines(dc, 0.5, 0.62, font, fitted == null ? name : fitted);
             }
             write(dc, 0.725 + down, Graphics.FONT_TINY, WHITE, _workout.setText(e, _workout.setTurn(e)));
         }
