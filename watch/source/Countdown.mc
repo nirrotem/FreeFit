@@ -56,7 +56,7 @@ class Countdown {
         }
         if (_lit && System.getTimer() - _litAt >= LIT_MS) {
             _lit = false;
-            backlight(false);
+            glow(false);
         }
         if (link != null) {
             (link as PhoneLink).retry();
@@ -98,12 +98,12 @@ class Countdown {
     private function light() as Void {
         _lit = true;
         _litAt = System.getTimer();
-        backlight(true);
+        glow(true);
     }
 
     //! The watch refuses when the screen has been lit for long (to protect the display), and the
     //! buzz has done the job then.
-    private function backlight(on as Boolean) as Void {
+    private function glow(on as Boolean) as Void {
         if (!(Attention has :backlight)) {
             return;
         }
