@@ -17,9 +17,11 @@ show() {
   sleep 14; crop $1
   echo "--- run $1"; tail -n 15 /tmp/run$1.log
 }
-show 1 "talk(true);"
-show 2 "receive({ \\\"v\\\" => 9 });"
-show 3 "receive({ \\\"v\\\" => 2, \\\"day\\\" => 20261228, \\\"ack\\\" => 0, \\\"last\\\" => -1, \\\"ex\\\" => [] });"
-show 4 "receive(demoPlan(4, 0));"
-show 5 "receive(demoPlan(4, 0)); receive({ \\\"v\\\" => 1, \\\"at\\\" => Time.now().value() - 5, \\\"ms\\\" => 0, \\\"name\\\" => \\\"\\\", \\\"done\\\" => \\\"\\\", \\\"rest\\\" => 1, \\\"steps\\\" => [[120, 0, 1, \\\"Rest\\\"]] });"
+plan() { echo "receive({ \\\"v\\\" => 2, \\\"day\\\" => 20261228, \\\"ack\\\" => 0, \\\"last\\\" => -1, \\\"ex\\\" => [[\\\"$1\\\", 0, 90, 90, 90, [[21, 0, \\\"22.5 kg × 12\\\", 0], [22, 0, \\\"22.5 kg × 12\\\", 0]]]] });"; }
+rest="receive({ \\\"v\\\" => 1, \\\"at\\\" => Time.now().value() - 5, \\\"ms\\\" => 0, \\\"name\\\" => \\\"\\\", \\\"done\\\" => \\\"\\\", \\\"rest\\\" => 1, \\\"steps\\\" => [[120, 0, 1, \\\"Rest\\\"]] });"
+show 1 "$(plan "Incline Dumbbell Bench Press")"
+show 2 "$(plan "Incline Dumbbell Bench Press") $rest"
+show 3 "$(plan "Dumbbell Overhead Triceps Extension")"
+show 4 "$(plan "Dumbbell Overhead Triceps Extension") $rest"
+show 5 "$(plan "Single-Arm Dumbbell Row") $rest"
 exit 0

@@ -40,7 +40,7 @@ class WorkoutView extends WatchUi.View {
         var running = _timer.phase == TimerModel.PHASE_RUNNING;
         if (_link.outdated) {
             timeOfDay(dc);
-            message(dc, "Update needed", "Install the new FreeFit watch app");
+            message(dc, "Update", "Install the new FreeFit watch app");
         } else if (running && !_timer.rest) {
             timeOfDay(dc);
             counting(dc);
@@ -93,17 +93,26 @@ class WorkoutView extends WatchUi.View {
 
     //! Under the countdown: the set to get ready for.
     private function afterRest(dc as Dc, e as Number) as Void {
+        var down = 0.0;
         if (e < 0) {
             write(dc, 0.66, Graphics.FONT_TINY, WHITE, "That was the last set");
         } else {
-            var i = _workout.setTurn(e);
-            write(dc, 0.625, Graphics.FONT_TINY, WHITE, _workout.name(e));
-            write(dc, 0.725, Graphics.FONT_TINY, WHITE, _workout.setText(e, i));
+            var name = _workout.name(e);
+            if (dc.getTextWidthInPixels(name, Graphics.FONT_TINY) <= chord(dc, 0.625)) {
+                write(dc, 0.625, Graphics.FONT_TINY, WHITE, name);
+            } else {
+                // On two small lines; the rest makes room.
+                down = 0.02;
+                var font = Graphics.FONT_XTINY;
+                var fitted = Graphics.fitTextToArea(name, font, chord(dc, 0.68), dc.getFontHeight(font) * 2 + 4, true);
+                lines(dc, 0.5, 0.63, font, fitted == null ? name : fitted);
+            }
+            write(dc, 0.725 + down, Graphics.FONT_TINY, WHITE, _workout.setText(e, _workout.setTurn(e)));
         }
         if (_session.canUndo()) {
-            write(dc, 0.82, Graphics.FONT_XTINY, BLUE, "Back = undo");
+            write(dc, 0.82 + down, Graphics.FONT_XTINY, BLUE, "Back = undo");
         } else if (e >= 0) {
-            write(dc, 0.82, Graphics.FONT_XTINY, MUTED, setOf(e));
+            write(dc, 0.82 + down, Graphics.FONT_XTINY, MUTED, setOf(e));
         }
     }
 
@@ -167,14 +176,21 @@ class WorkoutView extends WatchUi.View {
             write(dc, at, Graphics.FONT_SMALL, WHITE, text);
             return;
         }
+        // A little to the left, so that two lines can be wider.
+        width = (dc.getWidth() * 0.70).toNumber();
         var font = Graphics.FONT_TINY;
         var fitted = Graphics.fitTextToArea(text, font, width, dc.getFontHeight(font) * 2 + 4, false);
         if (fitted == null) {
             font = Graphics.FONT_XTINY;
             fitted = Graphics.fitTextToArea(text, font, width, dc.getFontHeight(font) * 2 + 4, true);
         }
+        lines(dc, 0.47, at, font, fitted == null ? text : fitted);
+    }
+
+    //! Text that was already cut and wrapped to fit, centred on a point of the screen.
+    private function lines(dc as Dc, across as Float, at as Float, font as FontDefinition, text as String) as Void {
         dc.setColor(WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(dc.getWidth() / 2, (dc.getHeight() * at).toNumber(), font, fitted == null ? text : fitted, CENTER);
+        dc.drawText((dc.getWidth() * across).toNumber(), (dc.getHeight() * at).toNumber(), font, text, CENTER);
     }
 
     //! Beside the upper button: what it does, a tick or (for a timed set) starting its clock.
