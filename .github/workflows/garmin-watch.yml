@@ -41,7 +41,7 @@ jobs:
         if: failure()
         run: |
           [ -f build.log ] || exit 0
-          msg=$( (grep -nE 'ERROR|WARNING|FAIL|Error|error' build.log || tail -n 60 build.log) | head -n 60)
+          msg=$( (grep -vE 'Pull|Download|Waiting|Verifying' build.log | tail -n 70))
           msg="${msg//'%'/'%25'}"; msg="${msg//$'\n'/'%0A'}"; msg="${msg//$'\r'/'%0D'}"
           echo "::error title=Watch app build failed::$msg"
 
