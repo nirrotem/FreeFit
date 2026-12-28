@@ -223,7 +223,6 @@ class Session {
 
 //! What outlives the app being closed. Losing it costs little, so it never gets in the way.
 module Store {
-    (:live)
     function save(key as String, value as Object?) as Void {
         try {
             if (value == null) {
@@ -235,21 +234,11 @@ module Store {
         }
     }
 
-    (:live)
     function load(key as String) as Object? {
         try {
             return Application.Storage.getValue(key) as Object?;
         } catch (e) {
             return null;
         }
-    }
-
-    (:demo)
-    function save(key as String, value as Object?) as Void {
-    }
-
-    (:demo)
-    function load(key as String) as Object? {
-        return null;
     }
 }
