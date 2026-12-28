@@ -1,5 +1,5 @@
-# Same app, but it plays canned timers instead of listening to the phone. For screenshots in the
-# simulator (see build.sh); never goes on a watch.
+# Same app, but it plays canned timers instead of listening to the phone. For the tests and the
+# screenshots in the simulator (see build.sh); never goes on a watch.
 project.manifest = manifest.xml
 base.sourcePath = source
 base.resourcePath = resources

@@ -13,7 +13,8 @@ openssl genrsa -out /tmp/key.pem 4096 2>/dev/null
 openssl pkcs8 -topk8 -inform PEM -outform DER -in /tmp/key.pem -out /tmp/key.der -nocrypt
 
 monkeyc -f monkey.jungle -d "$device" -o build/FreeFit.prg -y /tmp/key.der -r -w
-monkeyc -f monkey.jungle -d "$device" -o build/test.prg -y /tmp/key.der -t -w
+# Without the phone link: here it stops the simulator with an error box nobody can close.
+monkeyc -f demo.jungle -d "$device" -o build/test.prg -y /tmp/key.der -t -w
 monkeyc -f demo.jungle -d "$device" -o build/demo.prg -y /tmp/key.der -w
 
 export DISPLAY=:99
@@ -33,20 +34,13 @@ start_simulator() {
   sleep 3
 }
 
-# monkeydo's exit code says nothing about the tests; what it prints does. Now and then it can't
-# get through to a simulator that has only just started, and prints nothing at all.
-for try in 1 2 3; do
-  start_simulator
-  timeout 40 monkeydo build/test.prg "$device" -t >build/test.log 2>&1 || true
-  [ -s build/test.log ] && break
-  echo "No answer from the simulator (try $try)"
-done
+# monkeydo's exit code says nothing about the tests; what it prints does.
+start_simulator
+timeout 60 monkeydo build/test.prg "$device" -t >build/test.log 2>&1 || true
 cat build/test.log
 if ! grep -q '^PASSED' build/test.log; then
   echo "--- simulator:"
   cat build/simulator.log
-  ps aux | tail -n 15
-  cat /proc/net/tcp
   exit 1
 fi
 

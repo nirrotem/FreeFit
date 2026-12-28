@@ -38,6 +38,7 @@ jobs:
             ghcr.io/matco/connectiq-tester:v2.11.0 diagnose.sh 2>&1 | tee build.log
 
       - name: Show the log
+        if: always()
         run: |
           grep -vE 'Pull|Download|Waiting|Verifying' build.log | tail -c 26000 | split -b 3400 -d - part.
           for f in part.*; do
@@ -45,18 +46,21 @@ jobs:
             msg="${msg//'%'/'%25'}"; msg="${msg//$'\n'/'%0A'}"; msg="${msg//$'\r'/'%0D'}"
             echo "::notice title=log $f::$msg"
           done
-      - name: Show the screen (plain)
+      - name: Show the screen (1)
         run: |
-          ls -l watch/build
-          base64 -w0 watch/build/plain.png | fold -w 3800 | head -n 10 | awk '{printf "::notice title=plain %02d::%s\n", NR, $0}'
-      - name: Show the screen (ours)
+          base64 -w0 watch/build/shot1.png | fold -w 3800 | head -n 10 | awk '{printf "::notice title=shot1 %02d::%s\n", NR, $0}'
+      - name: Show the screen (2)
         run: |
-          ls -l watch/build
-          base64 -w0 watch/build/ours.png | fold -w 3800 | head -n 10 | awk '{printf "::notice title=ours %02d::%s\n", NR, $0}'
-      - name: Show the screen (demo)
+          base64 -w0 watch/build/shot2.png | fold -w 3800 | head -n 10 | awk '{printf "::notice title=shot2 %02d::%s\n", NR, $0}'
+      - name: Show the screen (3)
         run: |
-          ls -l watch/build
-          base64 -w0 watch/build/demo.png | fold -w 3800 | head -n 10 | awk '{printf "::notice title=demo %02d::%s\n", NR, $0}'
+          base64 -w0 watch/build/shot3.png | fold -w 3800 | head -n 10 | awk '{printf "::notice title=shot3 %02d::%s\n", NR, $0}'
+      - name: Show the screen (4)
+        run: |
+          base64 -w0 watch/build/shot4.png | fold -w 3800 | head -n 10 | awk '{printf "::notice title=shot4 %02d::%s\n", NR, $0}'
+      - name: Show the screen (5)
+        run: |
+          base64 -w0 watch/build/shot5.png | fold -w 3800 | head -n 10 | awk '{printf "::notice title=shot5 %02d::%s\n", NR, $0}'
 
       - uses: actions/upload-artifact@v6
         if: always()
