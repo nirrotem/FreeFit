@@ -1,0 +1,20 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.nirrotem.freefit.garmin'
+version = '1.0.0'
+
+android {
+  namespace "com.nirrotem.freefit.garmin"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+
+dependencies {
+  // Garmin's Connect IQ companion SDK: talks to the watch through the Garmin Connect app.
+  implementation 'com.garmin.connectiq:ciq-companion-app-sdk:2.4.0@aar'
+}

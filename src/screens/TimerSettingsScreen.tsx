@@ -6,6 +6,7 @@ import { ScreenHeader } from '../components/ScreenHeader';
 import { useLiveQuery } from '../db/live';
 import {
   getFinalSetRestSeconds,
+  getGarminOn,
   getRestSeconds,
   getSupersetRestSeconds,
   getVoiceOn,
@@ -20,19 +21,34 @@ import { colors, radius, spacing } from '../theme';
 import { say } from '../timer/speech';
 import { currentTone, playTone, startTimer } from '../timer/store';
 import { TONES } from '../timer/tones';
+import { garminSupported, switchGarmin, useGarminStatus, type GarminStatus } from '../watch/garmin';
 
 const PRESETS = [60, 90, 120, 180, 240, 300];
 const SUPERSET_PRESETS = [60, 90, 120, 150, 180];
 const FINAL_PRESETS = [60, 90, 120, 150, 180];
 
+/** Where the link to the watch stands, and what to do about it if it doesn't. */
+function describeGarmin({ state, watch, connected, delivery, appSeen }: GarminStatus): string {
+  if (state === 'no-garmin-connect') return 'Install Garmin Connect on this phone and pair your watch in it.';
+  if (state === 'old-garmin-connect') return 'Garmin Connect on this phone is too old: update it.';
+  if (state === 'error') return "Can't reach Garmin Connect. The next timer tries again.";
+  if (state !== 'ready') return 'Connecting to Garmin Connect…';
+  if (!watch) return 'No watch is paired in Garmin Connect.';
+  if (!connected) return `${watch} is out of reach.`;
+  if (delivery === 'failed') return `${watch} didn't take the last timer. Is FreeFit installed on it?`;
+  return appSeen ? `Connected to FreeFit on ${watch}.` : `${watch} is connected. Open FreeFit on it to see the timer.`;
+}
+
 /** Long-press target of the header timer: default rest length and the alert tone. */
 export function TimerSettingsScreen({ navigation }: RootScreenProps<'TimerSettings'>) {
-  const { seconds, supersetSeconds, finalSeconds, tone, voice } = useLiveQuery(() => ({
+  const garminStatus = useGarminStatus();
+  const { seconds, supersetSeconds, finalSeconds, tone, voice, garmin } = useLiveQuery(() => ({
     seconds: getRestSeconds(),
     supersetSeconds: getSupersetRestSeconds(),
     finalSeconds: getFinalSetRestSeconds(),
     tone: currentTone(),
     voice: getVoiceOn(),
+    garmin: getGarminOn(),
   }));
   return (
     <View style={styles.screen}>
@@ -74,6 +90,17 @@ export function TimerSettingsScreen({ navigation }: RootScreenProps<'TimerSettin
             />
           </View>
         </View>
+
+        {garminSupported ? (
+          <View style={styles.section}>
+            <Text style={styles.label}>Garmin watch</Text>
+            <View style={styles.voiceRow}>
+              <Text style={styles.voiceText}>Show the timer on the watch, with a buzz when it ends.</Text>
+              <Switch value={garmin} onValueChange={switchGarmin} trackColor={{ true: colors.accent }} accessibilityLabel="timer on the Garmin watch" />
+            </View>
+            {garmin ? <Text style={styles.hint}>{describeGarmin(garminStatus)}</Text> : null}
+          </View>
+        ) : null}
 
         <View style={styles.section}>
           <Text style={styles.label}>Tone</Text>
