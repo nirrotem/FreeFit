@@ -40,7 +40,7 @@ class TimerView extends WatchUi.View {
             ring(dc, GREEN, 1.0);
             message(dc, "Go!", _model.doneText);
         } else if (_link.linked) {
-            message(dc, "FreeFit", "Tick a set on the phone to start the rest");
+            message(dc, "FreeFit", "Tick a set to start the rest");
         } else {
             message(dc, "FreeFit", "Open FreeFit on the phone");
         }

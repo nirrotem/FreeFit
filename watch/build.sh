@@ -13,7 +13,8 @@ openssl genrsa -out /tmp/key.pem 4096 2>/dev/null
 openssl pkcs8 -topk8 -inform PEM -outform DER -in /tmp/key.pem -out /tmp/key.der -nocrypt
 
 monkeyc -f monkey.jungle -d "$device" -o build/FreeFit.prg -y /tmp/key.der -r -w
-# Without the phone link: here it stops the simulator with an error box nobody can close.
+# Without the phone link: with no phone attached, the simulator answers it with an error box ("There
+# is no data connection") that nobody here can close, and stops.
 monkeyc -f demo.jungle -d "$device" -o build/test.prg -y /tmp/key.der -t -w
 monkeyc -f demo.jungle -d "$device" -o build/demo.prg -y /tmp/key.der -w
 
