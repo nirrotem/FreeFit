@@ -67,6 +67,7 @@ class PhoneLink {
 
     // ------------------------------------------------------------------ screenshots
 
+    (:demo)
     private var _demo as Number = 0;
 
     (:demo)

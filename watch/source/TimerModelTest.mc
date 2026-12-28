@@ -2,7 +2,7 @@ import Toybox.Lang;
 import Toybox.Test;
 
 //! Run by build.sh in the simulator. A phone message, as src/domain/watchTimer.ts writes it.
-(:test)
+(:debug)
 function sampleMessage(at as Number, ms as Number, steps as Array) as Dictionary {
     return { "v" => 1, "at" => at, "ms" => ms, "name" => "Bear Crawl", "done" => "Next exercise", "steps" => steps };
 }
