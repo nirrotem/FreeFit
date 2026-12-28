@@ -35,15 +35,28 @@ jobs:
         run: |
           set -o pipefail
           docker run --rm --entrypoint bash -e SCREENSHOTS=1 -v "$PWD/watch:/app" -w /app \
-            ghcr.io/matco/connectiq-tester:v2.11.0 build.sh 2>&1 | tee build.log
+            ghcr.io/matco/connectiq-tester:v2.11.0 diagnose.sh 2>&1 | tee build.log
 
-      - name: Show why the build failed
-        if: failure()
+      - name: Show the log
         run: |
-          [ -f build.log ] || exit 0
-          msg=$( (grep -vE 'Pull|Download|Waiting|Verifying' build.log | tail -n 70))
-          msg="${msg//'%'/'%25'}"; msg="${msg//$'\n'/'%0A'}"; msg="${msg//$'\r'/'%0D'}"
-          echo "::error title=Watch app build failed::$msg"
+          grep -vE 'Pull|Download|Waiting|Verifying' build.log | tail -c 26000 | split -b 3400 -d - part.
+          for f in part.*; do
+            msg="$(cat "$f")"
+            msg="${msg//'%'/'%25'}"; msg="${msg//$'\n'/'%0A'}"; msg="${msg//$'\r'/'%0D'}"
+            echo "::notice title=log $f::$msg"
+          done
+      - name: Show the screen (plain)
+        run: |
+          ls -l watch/build
+          base64 -w0 watch/build/plain.png | fold -w 3800 | head -n 10 | awk '{printf "::notice title=plain %02d::%s\n", NR, $0}'
+      - name: Show the screen (ours)
+        run: |
+          ls -l watch/build
+          base64 -w0 watch/build/ours.png | fold -w 3800 | head -n 10 | awk '{printf "::notice title=ours %02d::%s\n", NR, $0}'
+      - name: Show the screen (demo)
+        run: |
+          ls -l watch/build
+          base64 -w0 watch/build/demo.png | fold -w 3800 | head -n 10 | awk '{printf "::notice title=demo %02d::%s\n", NR, $0}'
 
       - uses: actions/upload-artifact@v6
         if: always()
