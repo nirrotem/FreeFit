@@ -1,0 +1,64 @@
+# Builds the Garmin watch app in watch/ and tests it in Garmin's simulator. On main the result
+# replaces the file at:
+#   https://github.com/nirrotem/FreeFit/releases/download/garmin-watch/FreeFit.prg
+# which is copied to the watch over USB (see "Garmin watch" in the README). That release is never
+# marked latest: the phone app finds its own newest APK under releases/latest.
+#
+# Garmin's SDK can only be downloaded with a Garmin account, so this uses a public image that
+# carries it, together with the device files and the simulator.
+name: Garmin watch app
+
+on:
+  push:
+    branches: [main]
+    paths: ['watch/**', '.github/workflows/garmin-watch.yml']
+  pull_request:
+    branches: [main]
+    paths: ['watch/**', '.github/workflows/garmin-watch.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: garmin-watch-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build and test
+        run: |
+          set -o pipefail
+          docker run --rm --entrypoint bash -e SCREENSHOTS=1 -v "$PWD/watch:/app" -w /app \
+            ghcr.io/matco/connectiq-tester:v2.11.0 build.sh 2>&1 | tee build.log
+
+      - name: Show why the build failed
+        if: failure()
+        run: |
+          [ -f build.log ] || exit 0
+          msg=$( (grep -vE 'Pull|Download|Waiting|Verifying' build.log | tail -n 70))
+          msg="${msg//'%'/'%25'}"; msg="${msg//$'\n'/'%0A'}"; msg="${msg//$'\r'/'%0D'}"
+          echo "::error title=Watch app build failed::$msg"
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: garmin-watch
+          path: watch/build
+          if-no-files-found: ignore
+
+      - name: Publish the watch app
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view garmin-watch >/dev/null 2>&1 || gh release create garmin-watch \
+            --latest=false \
+            --title "FreeFit for Garmin" \
+            --notes "The watch app (vivoactive 5). Copy FreeFit.prg to GARMIN/Apps on the watch over USB."
+          gh release upload garmin-watch watch/build/FreeFit.prg --clobber

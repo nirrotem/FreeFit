@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<!-- The id is also in src/watch/garmin.ts: the phone addresses the watch app by it. -->
+<iq:manifest xmlns:iq="http://www.garmin.com/xml/connectiq" version="3">
+    <iq:application id="44787515-9f7a-4b02-b4b1-b95b398b9273" type="watch-app" name="@Strings.AppName" entry="FreeFitApp" launcherIcon="@Drawables.LauncherIcon" minApiLevel="3.2.0" version="1.0.0">
+        <iq:products>
+            <iq:product id="vivoactive5"/>
+        </iq:products>
+        <iq:permissions>
+            <iq:uses-permission id="Communications"/>
+        </iq:permissions>
+        <iq:languages>
+            <iq:language>eng</iq:language>
+        </iq:languages>
+        <iq:barrels/>
+    </iq:application>
+</iq:manifest>

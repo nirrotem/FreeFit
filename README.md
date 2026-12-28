@@ -203,6 +203,16 @@ The third tab was HIIT; it is now **Cardio**, which covers interval work, steady
 - Each alert plays on its own audio player (a reused expo-audio player that has reached the end ignores `play()` until an async seek lands, which silenced every tone after the first).
 - Beeps and vibrates when done (also in silent mode). A local notification with the same **tone** (Beep / Chime / Bell / Alarm / Digital, chosen in the timer settings) fires when the app is closed or the screen is locked; if the app wakes after the deadline it completes quietly rather than beeping again. Custom notification tones need the standalone build: Expo Go plays the system default.
 
+### Garmin watch
+
+The running timer on a Garmin watch (vívoactive 5), with a buzz when it ends: rests, timed sets, stretches and cardio blocks alike. The workout itself is run from the phone. Android only.
+
+- **On the watch** there is a small FreeFit app (`watch/`, Monkey C). Open it from the watch's app list at the start of the workout and leave it open. It shows the time left inside a ring that empties, what is being counted and the time of day; at the end it buzzes and lights up. The back button closes it; a swipe doesn't, so a sleeve can't.
+- **Installing it:** download [FreeFit.prg](https://github.com/nirrotem/FreeFit/releases/download/garmin-watch/FreeFit.prg) on a computer, connect the watch by USB, copy the file into `GARMIN/Apps` on it and unplug. The file disappears from the folder once the watch has taken it in.
+- **On the phone** Garmin Connect has to be installed with the watch paired in it; FreeFit talks to the watch through it. Long-press the timer → **Garmin watch** switches it off, and says what is missing when the timer doesn't show up.
+- **How they stay in step:** the phone sends each timer once, as it starts, with the moment it started (`domain/watchTimer.ts`); the watch counts down by itself. So it is right even when the message took two seconds, and it goes on, and buzzes, with the phone's screen off or the phone out of range. Stopping a timer on the phone stops it on the watch. A watch that opens the app mid-timer asks, and gets the timer that is running.
+- **Another model:** add its id to `watch/manifest.xml` and build for it in `watch/build.sh`. `.github/workflows/garmin-watch.yml` builds the app and runs its tests in Garmin's simulator, and on main publishes the file above.
+
 ### Stretches tab
 
 - **Auto mode**: the bar above the list runs the routine hands-free, **out loud**. Every leg of the routine has the same shape, and nothing ever lands on top of anything else: the bell that ended the last hold is allowed to ring itself out, *then* the stretch's full name is spoken, *"Next, Saddle Archer (Shoulders), left side"*, however long it is, *then* *"three, two, one"*, *"Go"*, and the hold. A left & right stretch gets this twice, so the swap is a proper hand-over: bell → *"Swap sides"* → *"three, two, one"* → the other side, rather than being called out over the beep. Each stretch ticks itself as it finishes and it ends with *"Routine complete."* Tap the bar again to stop. A counted stretch is announced with its rep count and pauses the chain until you tap it done.
@@ -323,6 +333,7 @@ src/
   domain/        categories, date helpers, template-cycle rule, exercise profiles, progression core (pure) + planner glue, linked-exercise history,
                  ordering (superset grouping, auto-order rotation, which rest a tick starts), unit tests
   timer/         app-wide countdown store (tones, haptics, local notification)
+  watch/         the running timer on a Garmin watch (see Garmin watch above)
   run/           GPS run tracker (background location task, km announcements, lock-screen card)
   intervals/     intervals.icu sync (API key in the keychain, imports into runs)
   social/        Friends API client (registration key in the keychain, stats upload)
@@ -331,6 +342,8 @@ src/
   screens/       Day, Templates, TemplateEditor, ExercisePicker, ExerciseForm, Calendar, TimerSettings, Reorder,
                  StretchDay, StretchTemplates, StretchTemplateEditor, StretchPicker, StretchForm, StretchItemForm
   navigation/    three tabs (Workout, Stretches, Cardio) + stack/modal screens
+modules/         garmin-watch: native module that talks to the watch through Garmin Connect
+watch/           the FreeFit app on the Garmin watch (Monkey C)
 server/          Friends API: Cloudflare Worker + D1 (see Friends above)
 scripts/         icon generator
 ```

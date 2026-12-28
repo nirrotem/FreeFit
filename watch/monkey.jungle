@@ -1,0 +1,5 @@
+project.manifest = manifest.xml
+base.sourcePath = source
+base.resourcePath = resources
+# The app as it goes on the watch: without the canned timers used for screenshots.
+base.excludeAnnotations = demo

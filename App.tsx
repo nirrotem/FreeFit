@@ -13,12 +13,15 @@ import { colors } from './src/theme';
 import './src/run/tracker';
 import { startStatsSync } from './src/social/api';
 import { startIntervalsSync } from './src/intervals/sync';
+import { startGarmin } from './src/watch/garmin';
 
 // Schema + seed run synchronously before the first render so every screen can query immediately.
 migrate();
 startStatsSync();
 // Cardio from intervals.icu, if connected: on launch and whenever the app comes back.
 startIntervalsSync();
+// The link to a Garmin watch, so the first timer shows on it without a wait.
+startGarmin();
 
 const theme = {
   ...DarkTheme,

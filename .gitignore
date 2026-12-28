@@ -42,3 +42,6 @@ yarn-error.*
 
 # Cloudflare dev state (local D1 database of the social server)
 .wrangler/
+
+# Garmin watch app build output
+/watch/build/

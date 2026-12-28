@@ -7,6 +7,7 @@ import { useSyncExternalStore } from 'react';
 import { Alert, AppState, Platform } from 'react-native';
 import { getTimerTone } from '../db/repo/settings';
 import { formatDuration } from '../domain/dates';
+import { clearWatch, showOnWatch } from '../watch/garmin';
 import { say, stopSpeaking } from './speech';
 import { DEFAULT_TONE, isToneId, SILENCE, TONES, type Tone, type ToneId } from './tones';
 
@@ -653,6 +654,7 @@ export function startSequence(segs: Segment[], opts: Opts = {}) {
   clearTray();
   reset();
   if (segs.length === 0) {
+    clearWatch();
     releaseAudio('starting');
     return;
   }
@@ -679,6 +681,7 @@ export function startSequence(segs: Segment[], opts: Opts = {}) {
   holdAudio('timer');
   releaseAudio('starting');
   void scheduleNotifications(segs, opts.title ?? 'Time is up');
+  showOnWatch(segs, { startedAt, name: subject, done: opts.title });
   if (segs.length > 1) activateKeepAwakeAsync(KEEP_AWAKE_TAG).catch(() => {});
 }
 
@@ -695,6 +698,7 @@ export function stopTimer() {
   onComplete = null;
   clearTray();
   reset();
+  clearWatch();
   emit({ ...IDLE });
 }
 

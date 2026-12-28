@@ -69,6 +69,17 @@ export function setTimerTone(id: string) {
   setSetting(TIMER_TONE_KEY, id);
 }
 
+/** The timer on a Garmin watch. On unless switched off: without a watch it does nothing. */
+export const GARMIN_KEY = 'garmin_watch';
+
+export function getGarminOn(): boolean {
+  return getSetting(GARMIN_KEY) !== 'off';
+}
+
+export function setGarminOn(on: boolean) {
+  setSetting(GARMIN_KEY, on ? 'on' : 'off');
+}
+
 /**
  * Whether the welcome screen and setup have been through once. Kept as a setting rather than a
  * "do they have any templates?" check so that deleting every template later doesn't drop the
