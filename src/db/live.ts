@@ -10,6 +10,11 @@ export function notify() {
   listeners.forEach((l) => l());
 }
 
+/** Hear about every write, for code that isn't a screen. */
+export function onWrite(listener: () => void) {
+  listeners.add(listener);
+}
+
 export function useLiveQuery<T>(query: () => T, deps: unknown[] = []): T {
   const [version, setVersion] = useState(0);
   useEffect(() => {

@@ -205,12 +205,17 @@ The third tab was HIIT; it is now **Cardio**, which covers interval work, steady
 
 ### Garmin watch
 
-The running timer on a Garmin watch (vívoactive 5), with a buzz when it ends: rests, timed sets, stretches and cardio blocks alike. The workout itself is run from the phone. Android only.
+The workout on a Garmin watch (vívoactive 5): the rest that is running, with a buzz when it ends, the set that comes next with its weight and reps, and a button that ticks it. Weights, reps and exercises are changed on the phone. Android only.
 
-- **On the watch** there is a small FreeFit app (`watch/`, Monkey C). Open it from the watch's app list at the start of the workout and leave it open. It shows the time left inside a ring that empties, what is being counted and the time of day; at the end it buzzes and lights up. The back button closes it; a swipe doesn't, so a sleeve can't.
-- **Installing it:** download [FreeFit.prg](https://github.com/nirrotem/FreeFit/releases/download/garmin-watch/FreeFit.prg) on a computer, connect the watch by USB, copy the file into `GARMIN/Apps` on it and unplug. The file disappears from the folder once the watch has taken it in.
-- **On the phone** Garmin Connect has to be installed with the watch paired in it; FreeFit talks to the watch through it. Long-press the timer → **Garmin watch** switches it off, and says what is missing when the timer doesn't show up.
-- **How they stay in step:** the phone sends each timer once, as it starts, with the moment it started (`domain/watchTimer.ts`); the watch counts down by itself. So it is right even when the message took two seconds, and it goes on, and buzzes, with the phone's screen off or the phone out of range. Stopping a timer on the phone stops it on the watch. A watch that opens the app mid-timer asks, and gets the timer that is running.
+- **On the watch** there is a small FreeFit app (`watch/`, Monkey C). Open it from the watch's app list at the start of the workout and leave it open.
+  - While resting it shows the time left inside a ring that empties, and under it the next set. Intervals, stretches and cardio blocks count down there as well.
+  - Otherwise it shows the set to do now ("82.5 kg × 8, set 2 of 4") and the exercise after it. In a superset the partners take turns.
+  - **Upper button:** the set is done. It is ticked on the phone too, and the rest starts at once. For a timed set it starts the clock, which ticks the set when it runs out; pressing again stops early and logs the time done.
+  - **Lower button:** takes the last tick back for the first eight seconds, else leaves the app. Opening it again carries on where it was.
+  - **Swipe up or down:** the other exercises, to look at or to do out of order.
+- **Installing it:** download [FreeFit.prg](https://github.com/nirrotem/FreeFit/releases/download/garmin-watch/FreeFit.prg) on a computer, connect the watch by USB, copy the file into `GARMIN/Apps` on it (replacing the old one) and unplug. The file disappears from the folder once the watch has taken it in.
+- **On the phone** Garmin Connect has to be installed with the watch paired in it; FreeFit talks to the watch through it. Long-press the timer → **Garmin watch** switches it off, and says what is missing when nothing shows up, or that the app on the watch is an old one.
+- **How they stay in step** (`domain/watchMessages.ts`, `watch/sync.ts`): the phone sends whole states, never changes to one: each timer once, as it starts, with the moment it started, and the day's workout whenever something in it changes. The watch counts down by itself, so it is right even when a message took two seconds, and it goes on, and buzzes, with the phone's screen off or the phone out of range. A tick on the watch counts there at once and is repeated until a workout comes back with it counted in, so nothing is lost while Android has FreeFit asleep: those sets are ticked, with the time they were done, when the app is next opened. A watch that opens the app mid-workout asks, and gets both.
 - **Another model:** add its id to `watch/manifest.xml` and build for it in `watch/build.sh`. `.github/workflows/garmin-watch.yml` builds the app and runs its tests in Garmin's simulator, and on main publishes the file above.
 
 ### Stretches tab
@@ -333,7 +338,8 @@ src/
   domain/        categories, date helpers, template-cycle rule, exercise profiles, progression core (pure) + planner glue, linked-exercise history,
                  ordering (superset grouping, auto-order rotation, which rest a tick starts), unit tests
   timer/         app-wide countdown store (tones, haptics, local notification)
-  watch/         the running timer on a Garmin watch (see Garmin watch above)
+  watch/         the workout on a Garmin watch (see Garmin watch above)
+  workout/       ticking sets and the rest that follows, from the screen or the watch
   run/           GPS run tracker (background location task, km announcements, lock-screen card)
   intervals/     intervals.icu sync (API key in the keychain, imports into runs)
   social/        Friends API client (registration key in the keychain, stats upload)

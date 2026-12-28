@@ -21,6 +21,7 @@ import { colors, radius, spacing } from '../theme';
 import { say } from '../timer/speech';
 import { currentTone, playTone, startTimer } from '../timer/store';
 import { TONES } from '../timer/tones';
+import { WATCH_PLAN_PROTOCOL } from '../domain/watchMessages';
 import { garminSupported, switchGarmin, useGarminStatus, type GarminStatus } from '../watch/garmin';
 
 const PRESETS = [60, 90, 120, 180, 240, 300];
@@ -28,15 +29,17 @@ const SUPERSET_PRESETS = [60, 90, 120, 150, 180];
 const FINAL_PRESETS = [60, 90, 120, 150, 180];
 
 /** Where the link to the watch stands, and what to do about it if it doesn't. */
-function describeGarmin({ state, watch, connected, delivery, appSeen }: GarminStatus): string {
+function describeGarmin({ state, watch, connected, delivery, appVersion }: GarminStatus): string {
   if (state === 'no-garmin-connect') return 'Install Garmin Connect on this phone and pair your watch in it.';
   if (state === 'old-garmin-connect') return 'Garmin Connect on this phone is too old: update it.';
   if (state === 'error') return "Can't reach Garmin Connect. The next timer tries again.";
   if (state !== 'ready') return 'Connecting to Garmin Connect…';
   if (!watch) return 'No watch is paired in Garmin Connect.';
   if (!connected) return `${watch} is out of reach.`;
-  if (delivery === 'failed') return `${watch} didn't take the last timer. Is FreeFit installed on it?`;
-  return appSeen ? `Connected to FreeFit on ${watch}.` : `${watch} is connected. Open FreeFit on it to see the timer.`;
+  if (delivery === 'failed') return `${watch} didn't take the last message. Is FreeFit installed on it?`;
+  if (appVersion === 0) return `${watch} is connected. Open FreeFit on it to see the workout.`;
+  if (appVersion < WATCH_PLAN_PROTOCOL) return `FreeFit on ${watch} is an older version that only shows the timer. Copy the new one to it.`;
+  return `Connected to FreeFit on ${watch}.`;
 }
 
 /** Long-press target of the header timer: default rest length and the alert tone. */
@@ -95,8 +98,8 @@ export function TimerSettingsScreen({ navigation }: RootScreenProps<'TimerSettin
           <View style={styles.section}>
             <Text style={styles.label}>Garmin watch</Text>
             <View style={styles.voiceRow}>
-              <Text style={styles.voiceText}>Show the timer on the watch, with a buzz when it ends.</Text>
-              <Switch value={garmin} onValueChange={switchGarmin} trackColor={{ true: colors.accent }} accessibilityLabel="timer on the Garmin watch" />
+              <Text style={styles.voiceText}>The workout and the rest timer on the watch. A set ticked there is ticked here too.</Text>
+              <Switch value={garmin} onValueChange={switchGarmin} trackColor={{ true: colors.accent }} accessibilityLabel="workout on the Garmin watch" />
             </View>
             {garmin ? <Text style={styles.hint}>{describeGarmin(garminStatus)}</Text> : null}
           </View>
