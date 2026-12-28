@@ -14,7 +14,8 @@ import Toybox.WatchUi;
 //! with it counted in. A phone that is asleep is not chased for long: when FreeFit opens on it, it
 //! asks, and gets whatever it missed.
 class PhoneLink {
-    private const RETRY_MS = 5000;
+    //! A little under what Countdown waits at most, or every other wake-up would come just too soon.
+    private const RETRY_MS = 4500;
     private const MAX_TRIES = 6;
 
     //! The phone has been heard from since the app opened.
@@ -26,9 +27,8 @@ class PhoneLink {
     private var _timer as TimerModel;
     private var _workout as WorkoutModel;
     private var _clock as Countdown;
-    private var _retry as Timer.Timer;
     private var _tries as Number = 0;
-    //! A retry is on its way.
+    //! Said without an answer yet, and to be said again.
     private var _waiting as Boolean = false;
     private var _saidAt as Number = 0;
 
@@ -36,7 +36,6 @@ class PhoneLink {
         _timer = timer;
         _workout = workout;
         _clock = clock;
-        _retry = new Timer.Timer();
     }
 
     (:live)
@@ -48,7 +47,6 @@ class PhoneLink {
 
     (:live)
     function stop() as Void {
-        _retry.stop();
         Communications.registerForPhoneAppMessages(null);
     }
 
@@ -103,13 +101,13 @@ class PhoneLink {
         _saidAt = System.getTimer();
         _tries++;
         _waiting = _tries < MAX_TRIES;
-        _retry.stop();
-        if (_waiting) {
-            _retry.start(method(:onRetry), RETRY_MS, false);
-        }
     }
 
-    function onRetry() as Void {
+    //! Every few seconds at least, from Countdown.
+    function retry() as Void {
+        if (!_waiting || System.getTimer() - _saidAt < RETRY_MS) {
+            return;
+        }
         _waiting = false;
         if (!linked || _workout.pending().size() > 0) {
             say(!linked);
@@ -142,7 +140,6 @@ class PhoneLink {
 
     (:demo)
     function stop() as Void {
-        _retry.stop();
         if (_demoClock != null) {
             (_demoClock as Timer.Timer).stop();
         }

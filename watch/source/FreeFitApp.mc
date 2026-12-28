@@ -20,6 +20,7 @@ class FreeFitApp extends Application.AppBase {
         _link = new PhoneLink(_timer, _workout, _clock);
         _session = new Session(_timer, _workout, _clock, _link);
         _clock.session = _session;
+        _clock.link = _link;
         _link.session = _session;
     }
 

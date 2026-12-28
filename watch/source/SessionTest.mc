@@ -4,29 +4,35 @@ import Toybox.Test;
 import Toybox.Time;
 import Toybox.Time.Gregorian;
 
+//! Doesn't run: a test is over within the second.
+(:debug)
+class StillClock extends Countdown {
+    function initialize(model as TimerModel) {
+        Countdown.initialize(model);
+    }
+
+    function changed() as Void {
+    }
+
+    function confirm() as Void {
+    }
+}
+
 //! The app's parts, wired up as FreeFitApp does, so a test can close it and open it again.
 (:debug)
 class SampleApp {
     var timer as TimerModel;
     var workout as WorkoutModel;
     var session as Session;
-    private var _clock as Countdown;
-    private var _link as PhoneLink;
 
     function initialize() {
         timer = new TimerModel();
         workout = new WorkoutModel();
-        _clock = new Countdown(timer);
-        _link = new PhoneLink(timer, workout, _clock);
-        session = new Session(timer, workout, _clock, _link);
-        _clock.session = session;
-        _link.session = session;
+        var clock = new StillClock(timer);
+        var link = new PhoneLink(timer, workout, clock);
+        session = new Session(timer, workout, clock, link);
+        link.session = session;
         session.restore();
-    }
-
-    function close() as Void {
-        _link.stop();
-        _clock.stop();
     }
 }
 
@@ -53,7 +59,6 @@ function remembersTheWorkoutWhenReopened(logger as Test.Logger) as Boolean {
     app.session.planArrived(samplePlanOfToday());
     app.session.press();
     Test.assert(app.session.resting());
-    app.close();
 
     app = new SampleApp();
     Test.assertEqual(app.workout.size(), 2);
@@ -65,7 +70,6 @@ function remembersTheWorkoutWhenReopened(logger as Test.Logger) as Boolean {
     Test.assert(app.session.resting());
     var left = app.timer.leftSeconds(System.getTimer());
     Test.assert(left > 170 && left <= 180);
-    app.close();
     forgetEverything();
     return true;
 }
@@ -80,12 +84,10 @@ function remembersATickTakenBack(logger as Test.Logger) as Boolean {
     Test.assert(!app.session.resting());
     // Nothing left to take back: the button leaves the app.
     Test.assert(!app.session.back());
-    app.close();
 
     app = new SampleApp();
     Test.assertEqual(app.workout.doneCount(0), 0);
     Test.assert(!app.session.resting());
-    app.close();
     forgetEverything();
     return true;
 }
