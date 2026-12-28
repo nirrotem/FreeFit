@@ -2,7 +2,9 @@ import Toybox.Lang;
 
 //! What the phone's timer is doing: a sequence of steps (a rest is one step; work and rest rounds
 //! are many) and the moment it started. Pure arithmetic, no clock and no screen of its own, so it
-//! can be tested; src/domain/watchTimer.ts on the phone builds the message it reads.
+//! can be tested; src/domain/watchMessages.ts on the phone builds the message it reads. A rest
+//! that follows a set ticked on the watch starts right here (startHere), without the phone; the
+//! phone's own message about it, when that comes, carries the same start and changes nothing.
 //!
 //! Moments are values of System.getTimer(): milliseconds in 32 bits, which wrap around after some
 //! weeks. Differences between two of them stay right across the wrap.
@@ -47,6 +49,12 @@ class TimerModel {
     var doneText as String = "";
     //! The step being counted.
     var index as Number = 0;
+    //! It is the rest between two sets.
+    var rest as Boolean = false;
+    //! It is a timed set's own clock: that set, as WorkoutModel knows it. 0 when it isn't.
+    var set as Number = 0;
+    //! It was started on the watch, by startHere.
+    var local as Boolean = false;
 
     //! [seconds, kind, buzz when it ends, label] each.
     private var _steps as Array<Array> = [] as Array<Array>;
@@ -76,7 +84,12 @@ class TimerModel {
             if (phase != PHASE_RUNNING) {
                 return CHANGE_NONE;
             }
-            phase = PHASE_IDLE;
+            // About an earlier timer: this one started on the watch in the meantime.
+            var stoppedAt = message["at"];
+            if (stoppedAt instanceof Number ? (stoppedAt as Number) < _at : local) {
+                return CHANGE_NONE;
+            }
+            stop();
             return CHANGE_STOPPED;
         }
 
@@ -86,12 +99,17 @@ class TimerModel {
         if (!(at instanceof Number) || !(ms instanceof Number) || !(steps instanceof Array)) {
             return CHANGE_NONE;
         }
-        if (at == _at && ms == _ms) {
-            return CHANGE_NONE;
-        }
         var total = 0;
         for (var i = 0; i < steps.size(); i++) {
             total += (steps[i] as Array)[0] as Number;
+        }
+        // The same timer again; the phone may still know better how long it is.
+        if (phase != PHASE_IDLE && at == _at && ms == _ms && total == totalSeconds()) {
+            return CHANGE_NONE;
+        }
+        // An old message, repeated: something newer is already counting.
+        if (phase == PHASE_RUNNING && (at as Number) < _at) {
+            return CHANGE_NONE;
         }
         // In seconds first: a message that waited for days would overflow in milliseconds.
         var agoSeconds = nowSeconds - at;
@@ -111,6 +129,9 @@ class TimerModel {
         _startedAt = nowTimer - elapsed;
         name = text(message["name"]);
         doneText = text(message["done"]);
+        rest = message["rest"] != null;
+        set = message["set"] instanceof Number ? message["set"] as Number : 0;
+        local = message["local"] != null;
         phase = PHASE_RUNNING;
         index = stepAt(elapsed);
         if (index >= _steps.size()) {
@@ -120,6 +141,52 @@ class TimerModel {
             return CHANGE_NONE;
         }
         return CHANGE_STARTED;
+    }
+
+    //! Start one countdown now, from the watch. nowSeconds is the time of day, as in accept.
+    function startHere(nowSeconds as Number, nowTimer as Number, seconds as Number, kind as Number, label as String, done as String, forSet as Number) as Void {
+        _at = nowSeconds;
+        _ms = 0;
+        _steps = [[seconds, kind, 1, label]] as Array<Array>;
+        _startedAt = nowTimer;
+        name = "";
+        doneText = done;
+        rest = forSet == 0;
+        set = forSet;
+        local = true;
+        index = 0;
+        phase = PHASE_RUNNING;
+    }
+
+    function stop() as Void {
+        phase = PHASE_IDLE;
+        index = 0;
+        set = 0;
+        _at = -1;
+        _ms = -1;
+    }
+
+    //! What accept needs to carry on with this timer after the app was closed; null when none runs.
+    function saved() as Dictionary? {
+        if (phase != PHASE_RUNNING) {
+            return null;
+        }
+        var message = { "v" => PROTOCOL, "at" => _at, "ms" => _ms, "name" => name, "done" => doneText, "steps" => _steps } as Dictionary<String, Object>;
+        if (rest) {
+            message["rest"] = 1;
+        }
+        if (set != 0) {
+            message["set"] = set;
+        }
+        if (local) {
+            message["local"] = 1;
+        }
+        return message;
+    }
+
+    //! Whole seconds into the timer.
+    function elapsedSeconds(nowTimer as Number) as Number {
+        return (nowTimer - _startedAt) / 1000;
     }
 
     //! Move on to `now`, and say what happened since the last call.
@@ -172,6 +239,10 @@ class TimerModel {
 
     function kind() as Number {
         return phase == PHASE_RUNNING ? _steps[index][1] as Number : KIND_SINGLE;
+    }
+
+    private function totalSeconds() as Number {
+        return _steps.size() == 0 ? 0 : endOf(_steps.size() - 1) / 1000;
     }
 
     private function stepSeconds(i as Number) as Number {

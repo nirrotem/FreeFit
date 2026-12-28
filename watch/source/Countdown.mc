@@ -13,6 +13,9 @@ class Countdown {
     //! How long the screen stays lit after a timer ends.
     private const LIT_MS = 4000;
 
+    //! Told when a timer runs out, before the next one is scheduled.
+    var session as Session?;
+
     private var _model as TimerModel;
     private var _timer as Timer.Timer;
     private var _dark as Timer.Timer;
@@ -43,11 +46,19 @@ class Countdown {
         if (event == TimerModel.EVENT_FINISHED) {
             buzz([[100, 500], [0, 200], [100, 500], [0, 200], [100, 800]]);
             light();
+            if (session != null) {
+                (session as Session).timerFinished();
+            }
         } else if (event == TimerModel.EVENT_STEP) {
             buzz([[100, 400], [0, 150], [100, 400]]);
         }
         schedule();
         WatchUi.requestUpdate();
+    }
+
+    //! The short buzz that says a press was taken.
+    function confirm() as Void {
+        buzz([[60, 120]]);
     }
 
     private function schedule() as Void {

@@ -80,6 +80,17 @@ export function setGarminOn(on: boolean) {
   setSetting(GARMIN_KEY, on ? 'on' : 'off');
 }
 
+/** The last thing done on the watch that this phone has counted in (see `watch/sync`). */
+export const GARMIN_ACK_KEY = 'garmin_ack';
+
+export function getGarminAck(): number {
+  return Number(getSetting(GARMIN_ACK_KEY)) || 0;
+}
+
+export function setGarminAck(id: number) {
+  setSetting(GARMIN_ACK_KEY, String(id));
+}
+
 /**
  * Whether the welcome screen and setup have been through once. Kept as a setting rather than a
  * "do they have any templates?" check so that deleting every template later doesn't drop the

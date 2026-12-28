@@ -48,9 +48,9 @@ fi
 if [ "${SCREENSHOTS:-}" = 1 ]; then
   (apt-get update && apt-get install -y imagemagick) >/dev/null 2>&1 || exit 0
   start_simulator
-  timeout 70 monkeydo build/demo.prg "$device" >/dev/null 2>&1 &
+  timeout 130 monkeydo build/demo.prg "$device" >/dev/null 2>&1 &
   sleep 14
-  for i in 1 2 3 4; do
+  for i in 1 2 3 4 5 6; do
     import -window root "build/screen-$i.png" || true
     sleep 12
   done

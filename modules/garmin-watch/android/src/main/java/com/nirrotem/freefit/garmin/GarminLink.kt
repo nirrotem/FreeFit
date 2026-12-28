@@ -8,22 +8,37 @@ import android.util.Log
 import com.garmin.android.connectiq.ConnectIQ
 import com.garmin.android.connectiq.IQApp
 import com.garmin.android.connectiq.IQDevice
+import java.util.EnumMap
+import java.util.EnumSet
+import org.json.JSONObject
 
 /**
  * The line to the FreeFit app on a Garmin watch.
  *
  * Garmin's SDK doesn't speak Bluetooth itself: it binds to the Garmin Connect app, which owns the
- * connection to the watch and passes messages on. A message is a whole timer, sent once as it
- * starts; the watch counts it down by itself, so nothing here has to run with the phone's screen
- * off. It takes a second or two to arrive, so only one is under way at a time and only the newest
- * waits behind it.
+ * connection to the watch and passes messages on. A message is a whole state (the running timer,
+ * or the day's workout; see src/domain/watchMessages.ts) and takes a second or two to arrive, so
+ * only one is under way at a time, and of each kind only the newest waits behind it.
  *
- * A watch whose app opens mid-timer says hello and is answered from here with the last message,
- * without waking JavaScript.
+ * A watch whose app opens mid-workout says hello and is answered from here with the last of each,
+ * without waking JavaScript. Everything else it says (the sets ticked on it) is passed on.
  *
  * Everything runs on the main thread, which is also where the SDK calls back.
  */
-class GarminLink(private val context: Context, appId: String, private val onStatus: (Map<String, Any?>) -> Unit) {
+class GarminLink(
+  private val context: Context,
+  appId: String,
+  private val onStatus: (Map<String, Any?>) -> Unit,
+  private val onMessage: (String) -> Unit,
+) {
+  /** What can be sent, the most urgent first. */
+  enum class Kind(val id: String) {
+    TIMER("timer"),
+    PLAN("plan"),
+    /** "Say hello again": to a watch app that was open before this one. */
+    ASK("ask"),
+  }
+
   private enum class State(val id: String) {
     OFF("off"),
     STARTING("starting"),
@@ -44,18 +59,31 @@ class GarminLink(private val context: Context, appId: String, private val onStat
   /** The watch FreeFit was last heard from; until then, whichever is connected. */
   private var speaker: Long? = null
 
-  /** The latest timer, or that there is none (WATCH_STOP in src/domain/watchTimer.ts). */
-  private var message: Map<String, Any?> = NO_TIMER
-  /** [message] has not arrived yet. */
-  private var pending = false
+  /** The newest message of each kind. */
+  private val latest = EnumMap<Kind, Map<String, Any?>>(Kind::class.java)
+  /** The kinds whose newest message has not arrived yet. */
+  private val pending = EnumSet.noneOf(Kind::class.java)
   /** Counts the sends, so a late answer about an old one is not taken for the current one's. */
   private var sending = 0
-  private var underWay = false
+  private var underWay: Kind? = null
   private var failures = 0
   /** The last message's fate: null before the first, then "sending", "sent" or "failed". */
   private var delivery: String? = null
-  /** The FreeFit app on the watch has been heard from. */
-  private var appSeen = false
+  /** The message format of the FreeFit app on the watch; 0 until it has been heard from. */
+  private var appVersion = 0
+
+  init {
+    reset()
+  }
+
+  private fun reset() {
+    latest.clear()
+    latest[Kind.TIMER] = NO_TIMER
+    latest[Kind.ASK] = mapOf("v" to 1, "ask" to 1)
+    pending.clear()
+    delivery = null
+    appVersion = 0
+  }
 
   fun start() = onMain {
     when (state) {
@@ -66,18 +94,22 @@ class GarminLink(private val context: Context, appId: String, private val onStat
   }
 
   fun stop() = onMain {
-    message = NO_TIMER
-    pending = false
-    delivery = null
-    appSeen = false
     disconnect()
+    reset()
     set(State.OFF)
   }
 
-  fun send(next: Map<String, Any?>) = onMain {
+  fun send(kind: String, next: Map<String, Any?>) = onMain {
+    val slot = Kind.entries.firstOrNull { it.id == kind } ?: return@onMain
     @Suppress("UNCHECKED_CAST")
-    message = forWatch(next) as Map<String, Any?>
-    pending = true
+    latest[slot] = forWatch(next) as Map<String, Any?>
+    queue(slot)
+  }
+
+  fun ask() = onMain { queue(Kind.ASK) }
+
+  private fun queue(kind: Kind) {
+    pending.add(kind)
     failures = 0
     // Garmin Connect may have been installed, updated or restarted since the last try, or the
     // phone may have refused to start it.
@@ -120,7 +152,7 @@ class GarminLink(private val context: Context, appId: String, private val onStat
         override fun onSdkShutDown() = onMain {
           if (sdk !== instance) return@onMain
           connected.clear()
-          underWay = false
+          interrupted()
           connectingSince = System.currentTimeMillis()
           set(State.STARTING)
         }
@@ -137,7 +169,7 @@ class GarminLink(private val context: Context, appId: String, private val onStat
     sdk = null
     devices = emptyList()
     connected.clear()
-    underWay = false
+    interrupted()
     if (old != null) runCatching { old.shutdown(context) }
   }
 
@@ -171,7 +203,7 @@ class GarminLink(private val context: Context, appId: String, private val onStat
     val changed = if (isConnected) connected.add(device.deviceIdentifier) else connected.remove(device.deviceIdentifier)
     if (!changed) return
     // The SDK forgets who was waiting for an answer when the watch goes out of range.
-    if (!isConnected) underWay = false
+    if (!isConnected) interrupted()
     failures = 0
     publish()
     if (isConnected) flush()
@@ -187,38 +219,44 @@ class GarminLink(private val context: Context, appId: String, private val onStat
   private fun flush() {
     val instance = sdk ?: return
     val device = target() ?: return
-    if (!pending || state != State.READY) return
-    // An answer that never comes must not block the line for good.
-    if (underWay) return
+    if (state != State.READY || underWay != null) return
+    // An EnumSet runs in the order the kinds are declared in: the timer goes first.
+    val kind = pending.firstOrNull() ?: return
     val id = ++sending
-    underWay = true
-    pending = false
+    underWay = kind
+    pending.remove(kind)
     setDelivery("sending")
-    main.postDelayed({ if (underWay && id == sending) answered(false, "no answer") }, ANSWER_MS)
+    // An answer that never comes must not block the line for good.
+    main.postDelayed({ if (underWay != null && id == sending) answered(false, "no answer") }, ANSWER_MS)
     try {
-      instance.sendMessage(device, app, message) { _, _, status ->
-        onMain { if (underWay && id == sending) answered(status == ConnectIQ.IQMessageStatus.SUCCESS, status.name) }
+      instance.sendMessage(device, app, latest.getValue(kind)) { _, _, status ->
+        onMain { if (underWay != null && id == sending) answered(status == ConnectIQ.IQMessageStatus.SUCCESS, status.name) }
       }
     } catch (e: Exception) {
       Log.w(TAG, "Could not send to the watch", e)
-      underWay = false
-      pending = true
+      interrupted()
       setDelivery("failed")
       // The binding is dead: the next message starts a new one (see send).
       set(State.ERROR)
     }
   }
 
+  /** The message under way won't be answered for: it (or a newer one of its kind) goes out again. */
+  private fun interrupted() {
+    underWay?.let { pending.add(it) }
+    underWay = null
+  }
+
   private fun answered(arrived: Boolean, how: String) {
-    underWay = false
     if (arrived) {
+      underWay = null
       failures = 0
       setDelivery("sent")
       return flush()
     }
     Log.w(TAG, "The watch did not take a message: $how")
     failures++
-    pending = true
+    interrupted()
     if (failures < MAX_ATTEMPTS) {
       main.postDelayed({ flush() }, RETRY_MS)
     } else {
@@ -227,16 +265,23 @@ class GarminLink(private val context: Context, appId: String, private val onStat
     }
   }
 
-  /** The watch app only ever says one thing, hello: tell it what is running, or that nothing is. */
   private fun received(device: IQDevice, data: List<Any>?) {
-    if (data.orEmpty().none { it is Map<*, *> && it.containsKey("hello") }) return
+    val said = data.orEmpty().filterIsInstance<Map<*, *>>().filter { it.containsKey("hello") || it.containsKey("do") }
+    if (said.isEmpty()) return
     speaker = device.deviceIdentifier
-    appSeen = true
+    // The first watch app only said hello, with its version in it.
+    said.firstNotNullOfOrNull { (it["v"] ?: it["hello"]) as? Number }?.let { appVersion = it.toInt() }
     // Hearing from the watch beats having been told it is away.
     connected.add(device.deviceIdentifier)
     publish()
-    pending = true
-    failures = 0
+    if (said.any { it.containsKey("hello") }) {
+      // It has just opened, or lost track: what is running (or that nothing is) and the workout.
+      pending.add(Kind.TIMER)
+      if (latest.containsKey(Kind.PLAN)) pending.add(Kind.PLAN)
+      failures = 0
+    }
+    // JSON, so that lists inside lists cross over to JavaScript as they are.
+    for (message in said) onMessage(JSONObject(message).toString())
     flush()
   }
 
@@ -270,7 +315,7 @@ class GarminLink(private val context: Context, appId: String, private val onStat
         "watch" to shown?.friendlyName,
         "connected" to connected.isNotEmpty(),
         "delivery" to delivery,
-        "appSeen" to appSeen,
+        "appVersion" to appVersion,
       ),
     )
   }
@@ -280,6 +325,7 @@ class GarminLink(private val context: Context, appId: String, private val onStat
   }
 
   private companion object {
+    /** Before the first timer. Without a time, so it doesn't stop a rest the watch started itself. */
     val NO_TIMER: Map<String, Any?> = mapOf("v" to 1, "stop" to 1)
 
     const val TAG = "GarminWatch"

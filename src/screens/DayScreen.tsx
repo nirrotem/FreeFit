@@ -23,9 +23,8 @@ import { joinNotes, restMenuOptions, restNote } from '../components/restMenu';
 import { HeaderLeft } from '../components/HeaderLeft';
 import { TimerButton } from '../components/TimerButton';
 import { useLiveQuery } from '../db/live';
-import { getFinalSetRestSeconds, getRestSeconds, getSupersetRestSeconds } from '../db/repo/settings';
+import { getSupersetRestSeconds } from '../db/repo/settings';
 import {
-  getTemplateExerciseRest,
   linkSuperset,
   listTemplates,
   setExerciseVariety,
@@ -45,12 +44,10 @@ import {
   getWorkout,
   getWorkoutExercises,
   listExerciseTests,
-  lockInTemplate,
   removeSet,
   removeWorkoutExercise,
   startExerciseTest,
   swapDayExercise,
-  toggleSetDone,
   updateSet,
   type ExerciseTest,
   type WorkoutExercise,
@@ -59,6 +56,7 @@ import {
 import { beats, describeResult, testKindsFor, testName, testResult, type TestKind } from '../domain/exerciseTest';
 import type { Measure } from '../domain/measure';
 import { chooseTemplateFor } from '../domain/chooseTemplate';
+import { watchSetId } from '../domain/watchMessages';
 import { suggestedTemplateForDate } from '../domain/cycle';
 import { formatDuration, formatShortDate, todayKey } from '../domain/dates';
 import { describeRule } from '../domain/progressionCore';
@@ -66,12 +64,13 @@ import { lockInSuggestion } from '../domain/lockIn';
 import { finishWorkout } from '../domain/finishWorkout';
 import { isFinished } from '../db/repo/finish';
 import { PrimaryButton } from '../components/PrimaryButton';
-import { groupBySuperset, restKindFor, restSecondsFor, type RestKind } from '../domain/ordering';
+import { groupBySuperset } from '../domain/ordering';
 import { planTemplate, type PlannedExercise } from '../domain/progression';
 import { useSelectedDate } from '../state/selectedDate';
 import { tipDone } from '../state/tips';
 import { colors, radius, spacing } from '../theme';
-import { startTimer, stopRestTimer, stopTimer, useTimer } from '../timer/store';
+import { startTimer, stopTimer, useTimer } from '../timer/store';
+import { tickPlanned, tickSet, untickSet } from '../workout/session';
 
 export function DayScreen() {
   const navigation = useNavigation();
@@ -132,50 +131,11 @@ export function DayScreen() {
     );
   };
 
-  /**
-   * The last set of an exercise is followed by the walk to the next one; a superset by its partner.
-   * `templateExerciseId` is the template row behind the exercise just ticked: its rest in that
-   * workout, if it has one, sets the length (`restSecondsFor`). Read fresh, so a change made
-   * mid-workout counts from the next set. Ad-hoc exercises (no row) use the timer's defaults.
-   */
-  const startRest = (kind: RestKind, templateExerciseId: number | null) => {
-    const own = templateExerciseId === null ? null : getTemplateExerciseRest(templateExerciseId);
-    const seconds = restSecondsFor(kind, own, {
-      rest: getRestSeconds(),
-      superset: getSupersetRestSeconds(),
-      final: getFinalSetRestSeconds(),
-    });
-    if (kind === 'final') startTimer(seconds, { label: 'Rest', title: 'Next exercise', tag: 'final' });
-    else if (kind === 'superset') startTimer(seconds, { label: 'Superset rest', title: 'Superset rest over', tag: 'superset' });
-    else startTimer(seconds);
-  };
-
   /** Ticking a set kicks off the rest timer; un-ticking one cancels it. */
-  const tick = (ex: WorkoutExercise, set: WorkoutSet) => {
+  const tick = (set: WorkoutSet) => {
     tipDone('tick');
-    toggleSetDone(set.id);
-    if (set.done) return stopRestTimer();
-    // The rule looks at the day as it stands after this tick.
-    const after = exercises.map((e) =>
-      e.id === ex.id ? { ...e, sets: e.sets.map((s) => (s.id === set.id ? { ...s, done: true } : s)) } : e,
-    );
-    startRest(restKindFor(after, ex.id), ex.templateExerciseId);
-  };
-
-  /**
-   * A timed set's clock has run out (or was stopped): tick it and start the rest, exactly as a
-   * tick by hand would. Read fresh from the database, since the clock outlives the render that
-   * started it.
-   */
-  const finishTimedSet = (day: string, exerciseRowId: number, setId: number) => {
-    const w = getWorkout(day);
-    if (!w) return;
-    const rows = getWorkoutExercises(w.id);
-    const ex = rows.find((e) => e.id === exerciseRowId);
-    if (!ex || ex.sets.find((st) => st.id === setId)?.done !== false) return;
-    toggleSetDone(setId);
-    const after = rows.map((e) => (e.id === ex.id ? { ...e, sets: e.sets.map((st) => (st.id === setId ? { ...st, done: true } : st)) } : e));
-    startRest(restKindFor(after, ex.id), ex.templateExerciseId);
+    if (set.done) untickSet(date, set.id);
+    else tickSet(date, set.id);
   };
 
   /** ▶ on a timed set: count its time down, then tick it. Stopping early logs what was done. */
@@ -184,10 +144,7 @@ export function DayScreen() {
       const elapsed = Math.round(timer.duration - timer.remaining);
       stopTimer();
       // A few seconds is a mis-tap, not a set.
-      if (elapsed >= 5) {
-        updateSet(set.id, { reps: elapsed });
-        finishTimedSet(date, ex.id, set.id);
-      }
+      if (elapsed >= 5) tickSet(date, set.id, { seconds: elapsed });
       return;
     }
     tipDone('setPlay');
@@ -196,7 +153,9 @@ export function DayScreen() {
       tag: `set:${set.id}`,
       label: ex.exerciseName,
       title: `${ex.exerciseName} done`,
-      onComplete: () => finishTimedSet(day, ex.id, set.id),
+      watchSet: watchSetId(set),
+      // Ticks it and starts the rest, exactly as a tick by hand would.
+      onComplete: () => tickSet(day, set.id),
     });
   };
 
@@ -210,13 +169,7 @@ export function DayScreen() {
   const lockIn = (exerciseIndex: number, setIndex: number) => {
     if (!suggestion) return;
     tipDone('tick');
-    lockInTemplate(date, suggestion.id, planned, { exerciseIndex, setIndex });
-    const after = planned.map((te, i) => ({
-      id: te.id,
-      supersetGroup: te.supersetGroup,
-      sets: te.planned.map((_, j) => ({ done: i === exerciseIndex && j === setIndex })),
-    }));
-    startRest(restKindFor(after, planned[exerciseIndex].id), planned[exerciseIndex].id);
+    tickPlanned(date, suggestion.id, planned, exerciseIndex, setIndex);
   };
 
   /** Put the swap on the day's row and, when it came from a template, in the template's slot too. */
@@ -392,7 +345,7 @@ export function DayScreen() {
               tipDone('setEdit');
               setExpandedSetId((cur) => (cur === set.id ? null : set.id));
             }}
-            onToggleDone={() => tick(ex, set)}
+            onToggleDone={() => tick(set)}
             onChangeWeight={(weight) => updateSet(set.id, { weight })}
             onChangeReps={(reps) => updateSet(set.id, { reps })}
             onRemove={() => {

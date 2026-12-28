@@ -35,7 +35,7 @@ jobs:
         run: |
           set -o pipefail
           docker run --rm --entrypoint bash -e SCREENSHOTS=1 -v "$PWD/watch:/app" -w /app \
-            ghcr.io/matco/connectiq-tester:v2.11.0 build.sh 2>&1 | tee build.log
+            ghcr.io/matco/connectiq-tester:v2.11.0 diagnose.sh 2>&1 | tee build.log
 
       - name: Show why the build failed
         if: failure()
@@ -44,6 +44,49 @@ jobs:
           msg=$( (grep -vE 'Pull|Download|Waiting|Verifying' build.log | tail -n 70))
           msg="${msg//'%'/'%25'}"; msg="${msg//$'\n'/'%0A'}"; msg="${msg//$'\r'/'%0D'}"
           echo "::error title=Watch app build failed::$msg"
+
+      - name: Show the log
+        if: always()
+        run: |
+          grep -vE 'Pull|Download|Waiting|Verifying' build.log | tail -c 20000 | split -b 3400 -d - part.
+          for f in part.*; do
+            msg="$(cat "$f")"
+            msg="${msg//'%'/'%25'}"; msg="${msg//$'\n'/'%0A'}"; msg="${msg//$'\r'/'%0D'}"
+            echo "::notice title=log $f::$msg"
+          done
+      - name: Show the screen (1)
+        run: |
+          base64 -w0 watch/build/shot1.png | fold -w 3800 | head -n 10 | awk '{printf "::notice title=shot1 %02d::%s\n", NR, $0}'
+      - name: Show the screen (2)
+        run: |
+          base64 -w0 watch/build/shot2.png | fold -w 3800 | head -n 10 | awk '{printf "::notice title=shot2 %02d::%s\n", NR, $0}'
+      - name: Show the screen (3)
+        run: |
+          base64 -w0 watch/build/shot3.png | fold -w 3800 | head -n 10 | awk '{printf "::notice title=shot3 %02d::%s\n", NR, $0}'
+      - name: Show the screen (4)
+        run: |
+          base64 -w0 watch/build/shot4.png | fold -w 3800 | head -n 10 | awk '{printf "::notice title=shot4 %02d::%s\n", NR, $0}'
+      - name: Show the screen (5)
+        run: |
+          base64 -w0 watch/build/shot5.png | fold -w 3800 | head -n 10 | awk '{printf "::notice title=shot5 %02d::%s\n", NR, $0}'
+      - name: Show the screen (6)
+        run: |
+          base64 -w0 watch/build/shot6.png | fold -w 3800 | head -n 10 | awk '{printf "::notice title=shot6 %02d::%s\n", NR, $0}'
+      - name: Show the screen (7)
+        run: |
+          base64 -w0 watch/build/shot7.png | fold -w 3800 | head -n 10 | awk '{printf "::notice title=shot7 %02d::%s\n", NR, $0}'
+      - name: Show the screen (8)
+        run: |
+          base64 -w0 watch/build/shot8.png | fold -w 3800 | head -n 10 | awk '{printf "::notice title=shot8 %02d::%s\n", NR, $0}'
+      - name: Show the screen (9)
+        run: |
+          base64 -w0 watch/build/shot9.png | fold -w 3800 | head -n 10 | awk '{printf "::notice title=shot9 %02d::%s\n", NR, $0}'
+      - name: Show the screen (10)
+        run: |
+          base64 -w0 watch/build/shot10.png | fold -w 3800 | head -n 10 | awk '{printf "::notice title=shot10 %02d::%s\n", NR, $0}'
+      - name: Show the screen (11)
+        run: |
+          base64 -w0 watch/build/shot11.png | fold -w 3800 | head -n 10 | awk '{printf "::notice title=shot11 %02d::%s\n", NR, $0}'
 
       - uses: actions/upload-artifact@v6
         if: always()

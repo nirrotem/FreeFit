@@ -411,7 +411,7 @@ function clearProgress() {
   dropProgress();
 }
 
-async function scheduleNotifications(segs: Segment[], finalTitle: string) {
+async function scheduleNotifications(segs: Segment[], finalTitle: string, elapsed: number) {
   const gen = ++scheduleGen;
   const ids: string[] = [];
   const stale = () => gen !== scheduleGen;
@@ -440,7 +440,7 @@ async function scheduleNotifications(segs: Segment[], finalTitle: string) {
       acc += segs[i].seconds;
       const last = i === segs.length - 1;
       // A silent hand-over needs no alert of its own: the next segment's end carries one.
-      if (segs[i].silentEnd && !last) continue;
+      if ((segs[i].silentEnd || acc <= elapsed) && !last) continue;
       const id = await Notifications.scheduleNotificationAsync({
         identifier: ALERT_ID(i),
         content: {
@@ -451,7 +451,7 @@ async function scheduleNotifications(segs: Segment[], finalTitle: string) {
           // it (ad-hoc profiles don't carry it) iOS quietly delivers this as a normal alert.
           interruptionLevel: 'timeSensitive',
         },
-        trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: Math.max(1, Math.round(acc)), channelId },
+        trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: Math.max(1, Math.round(acc - elapsed)), channelId },
       });
       ids.push(id);
       highestAlert = Math.max(highestAlert, i);
@@ -629,6 +629,9 @@ function finish() {
   cb?.();
 }
 
+/** What a rest between sets is tagged with; anything else is a stretch, an interval or a timed set. */
+const REST_TAGS = [null, 'superset', 'final'];
+
 type Opts = {
   tag?: string;
   /** The alert's title when the countdown ends ("Bow Pose done"). */
@@ -639,6 +642,10 @@ type Opts = {
   subject?: string;
   onSegment?: (index: number) => void;
   onComplete?: () => void;
+  /** When it really started, for a rest the watch started before the phone heard of it. */
+  startedAt?: number;
+  /** This is a timed set's own clock: the set, as the watch knows it (`watchSetId`). */
+  watchSet?: number;
 };
 
 let finalSay: string | null = null;
@@ -659,7 +666,8 @@ export function startSequence(segs: Segment[], opts: Opts = {}) {
     return;
   }
   segments = segs;
-  startedAt = Date.now();
+  startedAt = opts.startedAt ?? Date.now();
+  const elapsed = Math.max(0, (Date.now() - startedAt) / 1000);
   currentIndex = 0;
   lastCounted = 0;
   finalSay = opts.sayOnComplete ?? null;
@@ -669,7 +677,7 @@ export function startSequence(segs: Segment[], opts: Opts = {}) {
   say(segs[0].say);
   emit({
     running: true,
-    remaining: segs[0].seconds,
+    remaining: Math.max(0, Math.ceil(segs[0].seconds - elapsed)),
     duration: segs[0].seconds,
     tag: opts.tag ?? null,
     label: segs[0].label,
@@ -680,8 +688,8 @@ export function startSequence(segs: Segment[], opts: Opts = {}) {
   interval = setInterval(tick, 250);
   holdAudio('timer');
   releaseAudio('starting');
-  void scheduleNotifications(segs, opts.title ?? 'Time is up');
-  showOnWatch(segs, { startedAt, name: subject, done: opts.title });
+  void scheduleNotifications(segs, opts.title ?? 'Time is up', elapsed);
+  showOnWatch(segs, { startedAt, name: subject, done: opts.title, rest: REST_TAGS.includes(snapshot.tag), set: opts.watchSet });
   if (segs.length > 1) activateKeepAwakeAsync(KEEP_AWAKE_TAG).catch(() => {});
 }
 
@@ -702,8 +710,6 @@ export function stopTimer() {
   emit({ ...IDLE });
 }
 
-const REST_TAGS = [null, 'superset', 'final'];
-
 /** Stop a running rest countdown of any kind; leaves a stretch or HIIT sequence alone. */
 export function stopRestTimer() {
   if (snapshot.running && REST_TAGS.includes(snapshot.tag)) stopTimer();
@@ -718,6 +724,11 @@ AppState.addEventListener('change', (state) => {
   clearTray();
   if (snapshot.running) tick();
 });
+
+/** When the running countdown started (ms since 1970), or 0 when none is. */
+export function timerStartedAt(): number {
+  return snapshot.running ? startedAt : 0;
+}
 
 export function useTimer(): TimerSnapshot {
   return useSyncExternalStore(

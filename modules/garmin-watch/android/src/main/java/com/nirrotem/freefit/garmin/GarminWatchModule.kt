@@ -11,12 +11,17 @@ class GarminWatchModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("GarminWatch")
 
-    Events("onStatus")
+    Events("onStatus", "onMessage")
 
     /** Connect to the FreeFit app with this id on the paired watch. Safe to call again. */
     Function("start") { appId: String ->
       val context = appContext.reactContext?.applicationContext ?: throw Exceptions.ReactContextLost()
-      val current = link ?: GarminLink(context, appId) { sendEvent("onStatus", it) }.also { link = it }
+      val current = link ?: GarminLink(
+        context,
+        appId,
+        onStatus = { sendEvent("onStatus", it) },
+        onMessage = { sendEvent("onMessage", mapOf("json" to it)) },
+      ).also { link = it }
       current.start()
     }
 
@@ -25,9 +30,15 @@ class GarminWatchModule : Module() {
       Unit
     }
 
-    /** What the watch should show from now on; replaces a message still waiting to go out. */
-    Function("send") { message: Map<String, Any?> ->
-      link?.send(message)
+    /** What the watch should show from now on; replaces a message of its kind still waiting to go out. */
+    Function("send") { kind: String, message: Map<String, Any?> ->
+      link?.send(kind, message)
+      Unit
+    }
+
+    /** Have the watch say hello again. */
+    Function("ask") {
+      link?.ask()
       Unit
     }
 

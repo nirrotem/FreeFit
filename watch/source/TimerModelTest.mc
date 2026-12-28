@@ -1,7 +1,7 @@
 import Toybox.Lang;
 import Toybox.Test;
 
-//! Run by build.sh in the simulator. A phone message, as src/domain/watchTimer.ts writes it.
+//! Run by build.sh in the simulator. A phone message, as src/domain/watchMessages.ts writes it.
 (:debug)
 function sampleMessage(at as Number, ms as Number, steps as Array) as Dictionary {
     return { "v" => 1, "at" => at, "ms" => ms, "name" => "Bear Crawl", "done" => "Next exercise", "steps" => steps };
@@ -80,5 +80,42 @@ function stopsAndSurvivesTheClockWrapping(logger as Test.Logger) as Boolean {
     // A phone clock ahead of the watch's never adds time.
     model.accept(sampleMessage(2003, 0, [[60, 0, 1, "Rest"]]), 2000, 0);
     Test.assertEqual(model.leftSeconds(0), 60);
+    return true;
+}
+
+(:test)
+function restStartedOnTheWatchOutlivesOldNews(logger as Test.Logger) as Boolean {
+    var model = new TimerModel();
+    model.startHere(2000, 70000, 90, TimerModel.KIND_SINGLE, "Rest", "Time is up", 0);
+    Test.assert(model.rest);
+    Test.assertEqual(model.leftSeconds(70000), 90);
+    // The phone's own message about the same tick, two seconds later.
+    var echo = sampleMessage(2000, 0, [[90, 0, 1, "Rest"]]);
+    Test.assertEqual(model.accept(echo, 2002, 72000), TimerModel.CHANGE_NONE);
+    // A stop and a timer from before it, still under way when the set was ticked.
+    Test.assertEqual(model.accept({ "v" => 1, "stop" => 1, "at" => 1990 }, 2002, 72000), TimerModel.CHANGE_NONE);
+    Test.assertEqual(model.accept({ "v" => 1, "stop" => 1 }, 2002, 72000), TimerModel.CHANGE_NONE);
+    Test.assertEqual(model.accept(sampleMessage(1950, 0, [[180, 0, 1, "Rest"]]), 2002, 72000), TimerModel.CHANGE_NONE);
+    Test.assertEqual(model.leftSeconds(72000), 88);
+    // The phone's rest is set to another length: that one counts.
+    Test.assertEqual(model.accept(sampleMessage(2000, 0, [[120, 0, 1, "Rest"]]), 2002, 72000), TimerModel.CHANGE_STARTED);
+    // Stopped on the phone since.
+    Test.assertEqual(model.accept({ "v" => 1, "stop" => 1, "at" => 2010 }, 2012, 82000), TimerModel.CHANGE_STOPPED);
+    return true;
+}
+
+(:test)
+function carriesOnAfterTheAppWasClosed(logger as Test.Logger) as Boolean {
+    var model = new TimerModel();
+    Test.assert(model.saved() == null);
+    model.startHere(2000, 70000, 90, TimerModel.KIND_WORK, "Plank", "", 31);
+    Test.assert(!model.rest);
+    var again = new TimerModel();
+    // Half a minute later, and the watch restarted in between.
+    Test.assertEqual(again.accept(model.saved(), 2030, 500), TimerModel.CHANGE_STARTED);
+    Test.assertEqual(again.set, 31);
+    Test.assert(again.local);
+    Test.assertEqual(again.leftSeconds(500), 60);
+    Test.assertEqual(again.elapsedSeconds(500), 30);
     return true;
 }

@@ -452,13 +452,14 @@ export function lockInTemplate(
   notify();
 }
 
-export function toggleSetDone(setId: number) {
+/** `at`: when it was ticked, for a tick that reached the phone late (from the watch). */
+export function toggleSetDone(setId: number, at = Date.now()) {
   db.withTransactionSync(() => {
     db.runSync(
       `UPDATE sets SET done = CASE done WHEN 1 THEN 0 ELSE 1 END,
                        done_at = CASE done WHEN 1 THEN NULL ELSE ? END
         WHERE id = ?`,
-      new Date().toISOString(),
+      new Date(at).toISOString(),
       setId,
     );
     const row = db.getFirstSync<{ done: number; workout_id: number }>(
@@ -468,6 +469,18 @@ export function toggleSetDone(setId: number) {
     if (row && row.done === 0) unlockIfNothingDone(row.workout_id);
   });
   notify();
+}
+
+/** The day's exercise that had a set ticked most recently, or null before the first tick. */
+export function lastTickedExercise(workoutId: number): number | null {
+  return (
+    db.getFirstSync<{ id: number }>(
+      `SELECT we.id FROM sets s JOIN workout_exercises we ON we.id = s.workout_exercise_id
+        WHERE we.workout_id = ? AND s.done = 1
+        ORDER BY s.done_at DESC, s.id DESC LIMIT 1`,
+      workoutId,
+    )?.id ?? null
+  );
 }
 
 /** A day with no exercises left is no workout: drop the row so the suggestion comes back. */
