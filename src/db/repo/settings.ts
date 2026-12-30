@@ -48,6 +48,17 @@ export function setFinalSetRestSeconds(seconds: number) {
   setSetting(FINAL_SET_REST_SECONDS_KEY, String(Math.max(5, Math.round(seconds))));
 }
 
+/** Whether that rest runs at all. Kept apart from its length, which is still there when it is switched back on. */
+export const FINAL_SET_REST_KEY = 'final_set_rest';
+
+export function getFinalSetRestOn(): boolean {
+  return getSetting(FINAL_SET_REST_KEY) !== 'off';
+}
+
+export function setFinalSetRestOn(on: boolean) {
+  setSetting(FINAL_SET_REST_KEY, on ? 'on' : 'off');
+}
+
 /** Spoken announcements in the hands-free modes. */
 export const VOICE_KEY = 'voice_announcements';
 

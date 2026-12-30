@@ -45,6 +45,7 @@ export function restKindFor(list: Tickable[], exerciseId: number): RestKind {
   return unit.length > 1 ? 'superset' : 'rest';
 }
 
+/** `final` is 0 when resting between exercises is switched off. */
 export type RestDefaults = { rest: number; superset: number; final: number };
 
 /**
@@ -52,7 +53,8 @@ export type RestDefaults = { rest: number; superset: number; final: number };
  * template (`exerciseRest`, null = the timer's default):
  * - `rest`: the exercise's own time replaces the default between-set rest;
  * - `final`: the final-set rest exists because the walk to the next exercise needs less, so it is
- *   never longer than the exercise's own rest: 60 s curls stay 60 s, 4:00 squats still drop to it;
+ *   never longer than the exercise's own rest: 60 s curls stay 60 s, 4:00 squats still drop to it.
+ *   Switched off, it is 0 whatever the exercise says: no rest starts;
  * - `superset`: the pair alternates, so the superset rest applies whatever the exercise says.
  */
 export function restSecondsFor(kind: RestKind, exerciseRest: number | null, defaults: RestDefaults): number {

@@ -202,6 +202,9 @@ class Session {
             var label = kind == WorkoutModel.REST_SUPERSET ? "Superset rest" : "Rest";
             var done = kind == WorkoutModel.REST_SUPERSET ? "Superset rest over" : (kind == WorkoutModel.REST_FINAL ? "Next exercise" : "Time is up");
             _timer.startHere(at, System.getTimer(), rest, TimerModel.KIND_SINGLE, label, done, 0);
+        } else {
+            // Rest between exercises is switched off on the phone; the one before the set is over too.
+            _timer.stop();
         }
         _looking = -1;
         _ticked = true;

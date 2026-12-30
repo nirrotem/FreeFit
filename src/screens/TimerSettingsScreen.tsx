@@ -5,11 +5,13 @@ import { PrimaryButton } from '../components/PrimaryButton';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { useLiveQuery } from '../db/live';
 import {
+  getFinalSetRestOn,
   getFinalSetRestSeconds,
   getGarminOn,
   getRestSeconds,
   getSupersetRestSeconds,
   getVoiceOn,
+  setFinalSetRestOn,
   setFinalSetRestSeconds,
   setRestSeconds,
   setSupersetRestSeconds,
@@ -45,9 +47,10 @@ function describeGarmin({ state, watch, connected, delivery, appVersion }: Garmi
 /** Long-press target of the header timer: default rest length and the alert tone. */
 export function TimerSettingsScreen({ navigation }: RootScreenProps<'TimerSettings'>) {
   const garminStatus = useGarminStatus();
-  const { seconds, supersetSeconds, finalSeconds, tone, voice, garmin } = useLiveQuery(() => ({
+  const { seconds, supersetSeconds, finalOn, finalSeconds, tone, voice, garmin } = useLiveQuery(() => ({
     seconds: getRestSeconds(),
     supersetSeconds: getSupersetRestSeconds(),
+    finalOn: getFinalSetRestOn(),
     finalSeconds: getFinalSetRestSeconds(),
     tone: currentTone(),
     voice: getVoiceOn(),
@@ -67,14 +70,21 @@ export function TimerSettingsScreen({ navigation }: RootScreenProps<'TimerSettin
         <DurationStepper seconds={seconds} onChange={setRestSeconds} step={15} presets={PRESETS} large />
 
         <View style={styles.section}>
-          <Text style={styles.label}>Final set</Text>
-          <Text style={styles.hint}>After the last set of an exercise, when you're moving on to the next one.</Text>
-          <DurationStepper seconds={finalSeconds} onChange={setFinalSetRestSeconds} step={15} presets={FINAL_PRESETS} />
+          <Text style={styles.label}>Between exercises</Text>
+          <View style={styles.voiceRow}>
+            <Text style={styles.voiceText}>Rest after the last set of an exercise, when you're moving on to the next one.</Text>
+            <Switch value={finalOn} onValueChange={setFinalSetRestOn} trackColor={{ true: colors.accent }} accessibilityLabel="rest between exercises" />
+          </View>
+          {finalOn ? (
+            <DurationStepper seconds={finalSeconds} onChange={setFinalSetRestSeconds} step={15} presets={FINAL_PRESETS} />
+          ) : (
+            <Text style={styles.hint}>Off: the last set of an exercise starts no timer.</Text>
+          )}
         </View>
 
         <View style={styles.section}>
           <Text style={styles.label}>Superset rest</Text>
-          <Text style={styles.hint}>Replaces the normal rest when you tick a set inside a superset (its own last set uses the final-set rest).</Text>
+          <Text style={styles.hint}>Replaces the normal rest when you tick a set inside a superset. Its very last set counts as moving on to the next exercise.</Text>
           <DurationStepper seconds={supersetSeconds} onChange={setSupersetRestSeconds} step={15} presets={SUPERSET_PRESETS} />
         </View>
 

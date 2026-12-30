@@ -1,4 +1,4 @@
-import { getFinalSetRestSeconds, getRestSeconds, getSupersetRestSeconds } from '../db/repo/settings';
+import { getFinalSetRestOn, getFinalSetRestSeconds, getRestSeconds, getSupersetRestSeconds } from '../db/repo/settings';
 import { getTemplateExerciseRest } from '../db/repo/templates';
 import { getWorkout, getWorkoutExercises, lockInTemplate, toggleSetDone, updateSet } from '../db/repo/workouts';
 import { restKindFor, restSecondsFor, type RestKind } from '../domain/ordering';
@@ -17,9 +17,9 @@ import { startTimer, stopRestTimer, timerStartedAt } from '../timer/store';
 /** A watch's clock may be a little ahead of the phone's; more than this is a clock set wrong. */
 const AHEAD_MS = 5000;
 
-/** The three rests an exercise's sets can be followed by, in seconds. */
+/** The three rests an exercise's sets can be followed by, in seconds; 0 for none. The watch gets the same three. */
 export function restsOf(exerciseRest: number | null): Record<RestKind, number> {
-  const defaults = { rest: getRestSeconds(), superset: getSupersetRestSeconds(), final: getFinalSetRestSeconds() };
+  const defaults = { rest: getRestSeconds(), superset: getSupersetRestSeconds(), final: getFinalSetRestOn() ? getFinalSetRestSeconds() : 0 };
   return {
     rest: restSecondsFor('rest', exerciseRest, defaults),
     superset: restSecondsFor('superset', exerciseRest, defaults),
@@ -38,8 +38,9 @@ function startRest(kind: RestKind, templateExerciseId: number | null, at: number
   if (timerStartedAt() > at) return;
   const seconds = restsOf(templateExerciseId === null ? null : getTemplateExerciseRest(templateExerciseId))[kind];
   const now = Date.now();
-  // Heard of too late: this rest is over, and so is any that was running before it.
-  if (now - at >= seconds * 1000) return stopRestTimer();
+  // No rest between exercises, or heard of too late and this one is over: so is any that was
+  // running before it.
+  if (seconds <= 0 || now - at >= seconds * 1000) return stopRestTimer();
   const startedAt = at > now + AHEAD_MS ? now : at;
   if (kind === 'final') startTimer(seconds, { label: 'Rest', title: 'Next exercise', tag: 'final', startedAt });
   else if (kind === 'superset') startTimer(seconds, { label: 'Superset rest', title: 'Superset rest over', tag: 'superset', startedAt });

@@ -75,6 +75,27 @@ function remembersTheWorkoutWhenReopened(logger as Test.Logger) as Boolean {
 }
 
 (:test)
+function startsNoRestBetweenExercisesWhenSwitchedOff(logger as Test.Logger) as Boolean {
+    forgetEverything();
+    var app = new SampleApp();
+    var plan = samplePlanOfToday();
+    plan["ex"] = [["Bench", 0, 180, 90, 0, sampleSets(11, 2, 1)], ["Row", 0, 60, 90, 0, sampleSets(21, 1, 0)]];
+    app.session.planArrived(plan);
+    // The last set is ticked with the rest before it still counting.
+    app.timer.startHere(Time.now().value(), System.getTimer(), 180, TimerModel.KIND_SINGLE, "Rest", "Time is up", 0);
+    Test.assert(app.session.resting());
+    app.session.press();
+    Test.assertEqual(app.workout.doneCount(0), 2);
+    Test.assert(!app.session.resting());
+    Test.assertEqual(app.workout.next(), 1);
+
+    app = new SampleApp();
+    Test.assert(!app.session.resting());
+    forgetEverything();
+    return true;
+}
+
+(:test)
 function remembersATickTakenBack(logger as Test.Logger) as Boolean {
     forgetEverything();
     var app = new SampleApp();
