@@ -98,6 +98,14 @@ test('restSecondsFor: the last set takes the shorter of its own rest and the fin
   assert.equal(restSecondsFor('final', 240, DEFAULTS), 120);
 });
 
+test('restSecondsFor: rest between exercises switched off → none after the last set, the others as they were', () => {
+  const off = { ...DEFAULTS, final: 0 };
+  for (const own of [null, 60, 240]) assert.equal(restSecondsFor('final', own, off), 0);
+  assert.equal(restSecondsFor('rest', null, off), 180);
+  assert.equal(restSecondsFor('rest', 90, off), 90);
+  assert.equal(restSecondsFor('superset', null, off), 120);
+});
+
 test('restSecondsFor: a superset keeps the superset rest', () => {
   assert.equal(restSecondsFor('superset', 60, DEFAULTS), 120);
   assert.equal(restSecondsFor('superset', 240, DEFAULTS), 120);
