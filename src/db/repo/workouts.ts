@@ -761,18 +761,13 @@ export function moveWorkoutExercise(id: number, direction: -1 | 1) {
 }
 
 
-export type DayMarker = { categories: Category[]; stretch: boolean; hiit: boolean; yoga: boolean };
+export type DayMarker = { workout: boolean; stretch: boolean; hiit: boolean; yoga: boolean };
 
-/** Which days in a month have something logged, for the calendar dots. */
+/** Which days in a month have something logged, for the calendar marks. */
 export function getMonthMarkers(year: number, month: number): Record<string, DayMarker> {
   const prefix = `${year}-${String(month).padStart(2, '0')}-%`;
-  const rows = db.getAllSync<{ date: string; category: Category }>(
-    `SELECT DISTINCT w.date, e.category
-       FROM workouts w
-       JOIN workout_exercises we ON we.workout_id = w.id
-       JOIN exercises e ON e.id = we.exercise_id
-      WHERE w.date LIKE ?
-      ORDER BY w.date, we.position`,
+  const workouts = db.getAllSync<{ date: string }>(
+    `SELECT DISTINCT w.date FROM workouts w JOIN workout_exercises we ON we.workout_id = w.id WHERE w.date LIKE ?`,
     prefix,
   );
   const stretches = db.getAllSync<{ date: string }>(
@@ -786,11 +781,8 @@ export function getMonthMarkers(year: number, month: number): Record<string, Day
     prefix,
   );
   const out: Record<string, DayMarker> = {};
-  const at = (date: string) => (out[date] ??= { categories: [], stretch: false, hiit: false, yoga: false });
-  for (const r of rows) {
-    const m = at(r.date);
-    if (!m.categories.includes(r.category)) m.categories.push(r.category);
-  }
+  const at = (date: string) => (out[date] ??= { workout: false, stretch: false, hiit: false, yoga: false });
+  for (const r of workouts) at(r.date).workout = true;
   for (const r of stretches) at(r.date).stretch = true;
   for (const r of hiit) at(r.date).hiit = true;
   // A run is cardio too: it marks the day the same way. Yoga from the watch has its own mark.

@@ -12,7 +12,6 @@ import { ScreenHeader } from '../components/ScreenHeader';
 import { useLiveQuery } from '../db/live';
 import { getDayPreview, type DayPreview } from '../db/repo/dayPreview';
 import { getMonthMarkers, type DayMarker } from '../db/repo/workouts';
-import { colorFor } from '../db/repo/categories';
 import { formatDayTitle, formatMonthTitle, monthGrid, monthKey, relativeLabel, todayKey } from '../domain/dates';
 import type { CalendarMark, RootScreenProps } from '../navigation/types';
 import { setSelectedDate, useSelectedDate } from '../state/selectedDate';
@@ -86,21 +85,19 @@ export function CalendarScreen({ navigation, route }: RootScreenProps<'Calendar'
   };
 
   /**
-   * A dot per thing logged that day, in the kinds currently shown. They wrap onto a second line
-   * rather than spilling into the neighbouring day, so a day with a workout, stretches and HIIT
-   * shows all three.
+   * One icon per kind of thing logged that day, in the kinds currently shown. A strength workout is
+   * a single barbell however many muscle groups it had. They wrap onto a second line rather than
+   * spilling into the neighbouring day.
    */
-  const dotsFor = (m: DayMarker | undefined) => {
+  const marksFor = (m: DayMarker | undefined) => {
     if (!m) return null;
-    const dots = [];
-    if (kinds.includes('workout')) dots.push(...m.categories.slice(0, 4).map((c) => <View key={c} style={[styles.dot, { backgroundColor: colorFor('exercise', c) }]} />));
-    // Stretching, yoga and HIIT get an icon rather than a dot: their colours are shared with
-    // exercise categories (green is also Back, orange also Shoulders), so on "Everything" a
-    // plain green dot couldn't say which it meant.
-    if (kinds.includes('stretch') && m.stretch) dots.push(<Ionicons key="s" name="body" size={9} color={colors.green} style={styles.mark} />);
-    if (kinds.includes('yoga') && m.yoga) dots.push(<Ionicons key="y" name="flower" size={9} color={colors.pink} style={styles.mark} />);
-    if (kinds.includes('hiit') && m.hiit) dots.push(<Ionicons key="h" name="fitness" size={9} color={colors.orange} style={styles.mark} />);
-    return dots;
+    const marks = [];
+    // The barbell is drawn larger: it is wide and thin, so at the others' size it reads as a dash.
+    if (kinds.includes('workout') && m.workout) marks.push(<Ionicons key="w" name="barbell" size={14} color={colors.accent} style={styles.barbell} />);
+    if (kinds.includes('stretch') && m.stretch) marks.push(<Ionicons key="s" name="body" size={9} color={colors.green} style={styles.mark} />);
+    if (kinds.includes('yoga') && m.yoga) marks.push(<Ionicons key="y" name="flower" size={9} color={colors.pink} style={styles.mark} />);
+    if (kinds.includes('hiit') && m.hiit) marks.push(<Ionicons key="h" name="fitness" size={9} color={colors.orange} style={styles.mark} />);
+    return marks;
   };
 
   return (
@@ -159,7 +156,7 @@ export function CalendarScreen({ navigation, route }: RootScreenProps<'Calendar'
                     <View style={[styles.dayCircle, isPicked && styles.daySelected]}>
                       <Text style={[styles.day, isToday && styles.dayToday, isPicked && styles.dayTextSelected]}>{Number(date.slice(-2))}</Text>
                     </View>
-                    <View style={styles.dots}>{dotsFor(markers[date])}</View>
+                    <View style={styles.marks}>{marksFor(markers[date])}</View>
                   </Pressable>
                 );
               })}
@@ -229,9 +226,9 @@ const styles = StyleSheet.create({
   dayToday: { color: colors.accent, fontWeight: '700' },
   dayTextSelected: { color: colors.text },
   // Wrapping keeps a busy day inside its own column instead of running into the next one.
-  dots: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignSelf: 'stretch', gap: 3, paddingHorizontal: 2 },
-  dot: { width: 6, height: 6, borderRadius: 3 },
-  mark: { marginTop: -1.5, marginHorizontal: -1 },
+  marks: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', alignSelf: 'stretch', gap: 3, paddingHorizontal: 2 },
+  mark: { marginHorizontal: -1 },
+  barbell: { marginVertical: -2.5, marginHorizontal: -1 },
   preview: { marginTop: spacing.md, backgroundColor: colors.card, borderRadius: radius.md, overflow: 'hidden' },
   previewButton: { paddingVertical: spacing.md },
   previewHeader: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.md, backgroundColor: colors.cardHeader },
