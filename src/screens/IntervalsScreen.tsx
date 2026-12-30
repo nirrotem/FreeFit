@@ -36,8 +36,8 @@ function describe(r: SyncResult | null): string | null {
 
 /**
  * Connect intervals.icu and see how the sync is doing. A Garmin (watch, chest strap) uploads to
- * intervals.icu; from there the runs, rides and other cardio come onto the Cardio tab with their
- * heart rate, and keep coming by themselves.
+ * intervals.icu; from there the runs, rides and other cardio come onto the Cardio tab, and yoga onto
+ * the Stretching tab, with their heart rate, and keep coming by themselves.
  */
 export function IntervalsScreen({ navigation }: RootScreenProps<'Intervals'>) {
   const { conn, count } = useLiveQuery(() => ({ conn: readConnection(), count: importedCount() }));
@@ -98,7 +98,7 @@ export function IntervalsScreen({ navigation }: RootScreenProps<'Intervals'>) {
     <View style={styles.switchRow}>
       <View style={styles.switchText}>
         <Text style={styles.label}>Other cardio too</Text>
-        <Text style={styles.note}>Walks, hikes, the elliptical, rowing, swims, HIIT. Off: runs and rides only. Strength and yoga never come in.</Text>
+        <Text style={styles.note}>Walks, hikes, the elliptical, rowing, swims, HIIT. Off: runs, rides and yoga only. Strength never comes in.</Text>
       </View>
       <Switch value={value} onValueChange={onChange} />
     </View>
@@ -177,8 +177,8 @@ export function IntervalsScreen({ navigation }: RootScreenProps<'Intervals'>) {
                     <Ionicons name="pulse" size={20} color={colors.accent} />
                   </View>
                   <Text style={[styles.flex, styles.intro]}>
-                    Bring in the runs, rides and cardio your watch sends to intervals.icu: distance, pace, route, heart rate and zones. They show on
-                    the Cardio tab, in your history and on the calendar.
+                    Bring in the runs, rides, cardio and yoga your watch sends to intervals.icu: distance, pace, route, heart rate and zones. They
+                    show on the calendar and on the Cardio tab, yoga on the Stretching tab.
                   </Text>
                 </View>
               </View>

@@ -17,7 +17,7 @@ export type SharedStats = {
 
 const one = (sql: string, ...params: (string | number)[]) => db.getFirstSync<{ n: number | null }>(sql, ...params)?.n ?? 0;
 
-/** Days with anything done on them: a ticked set, a finished stretch or block, or a run. */
+/** Days with anything done on them: a ticked set, a finished stretch or block, a run, or yoga from the watch. */
 function activeDays(from: string): Set<string> {
   const rows = db.getAllSync<{ date: string }>(
     `SELECT DISTINCT w.date FROM workouts w JOIN workout_exercises we ON we.workout_id = w.id JOIN sets s ON s.workout_exercise_id = we.id
@@ -49,10 +49,15 @@ export function sharedStats(today = todayKey()): SharedStats {
       WHERE s.done = 1 AND w.date >= ?`,
     start,
   );
-  const stretch = one('SELECT COUNT(DISTINCT ss.date) AS n FROM stretch_sessions ss JOIN stretch_items si ON si.session_id = ss.id WHERE si.done = 1 AND ss.date >= ?', start);
+  // Yoga from the watch counts as stretching, the tab it shows on.
+  const stretch = db.getAllSync<{ date: string }>(
+    `SELECT DISTINCT ss.date FROM stretch_sessions ss JOIN stretch_items si ON si.session_id = ss.id WHERE si.done = 1 AND ss.date >= ?1
+     UNION SELECT DISTINCT date FROM runs WHERE sport = 'yoga' AND date >= ?1`,
+    start,
+  ).length;
   const cardioDays = db.getAllSync<{ date: string }>(
     `SELECT DISTINCT hs.date FROM hiit_sessions hs JOIN hiit_items hi ON hi.session_id = hs.id WHERE hi.done = 1 AND hs.date >= ?1
-     UNION SELECT DISTINCT date FROM runs WHERE date >= ?1`,
+     UNION SELECT DISTINCT date FROM runs WHERE sport <> 'yoga' AND date >= ?1`,
     start,
   ).length;
   const runM = one("SELECT SUM(distance_m) AS n FROM runs WHERE sport = 'run' AND date >= ?", start);

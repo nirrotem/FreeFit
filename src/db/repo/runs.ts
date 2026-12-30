@@ -127,13 +127,19 @@ export function getRun(id: number): RunWithRoute | null {
   return { ...toRun(rest), route: decodeRoute(route, Date.parse(row.startedAt)), hrSeries: parseSeries(hrSeries) };
 }
 
+/** The day's cardio: runs, rides and the rest, but not yoga (see `yogaOn`). */
 export function runsOn(date: string): Run[] {
-  return db.getAllSync<RunRow>(`SELECT ${COLUMNS} FROM runs WHERE date = ? ORDER BY started_at`, date).map(toRun);
+  return db.getAllSync<RunRow>(`SELECT ${COLUMNS} FROM runs WHERE date = ? AND sport <> 'yoga' ORDER BY started_at`, date).map(toRun);
 }
 
-/** Newest first; one sport, or all of them. */
+/** The day's yoga, imported from the watch. */
+export function yogaOn(date: string): Run[] {
+  return db.getAllSync<RunRow>(`SELECT ${COLUMNS} FROM runs WHERE date = ? AND sport = 'yoga' ORDER BY started_at`, date).map(toRun);
+}
+
+/** Newest first; one sport, or all the cardio there is. */
 export function listRuns(sport?: ActivitySport, limit = 500): Run[] {
-  const where = sport ? 'WHERE sport = ?' : '';
+  const where = sport ? 'WHERE sport = ?' : "WHERE sport <> 'yoga'";
   return db.getAllSync<RunRow>(`SELECT ${COLUMNS} FROM runs ${where} ORDER BY started_at DESC LIMIT ?`, ...(sport ? [sport, limit] : [limit])).map(toRun);
 }
 

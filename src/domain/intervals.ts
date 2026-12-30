@@ -38,11 +38,19 @@ export type IcuStream = { type: string; data?: (number | null)[] | null; data2?:
 
 const RUN_TYPES = new Set(['Run', 'TrailRun', 'VirtualRun']);
 const RIDE_TYPES = new Set(['Ride', 'VirtualRide', 'GravelRide', 'MountainBikeRide', 'EBikeRide', 'EMountainBikeRide', 'TrackRide', 'Velomobile', 'Handcycle']);
-/** Logged on the app's own tabs already (strength, stretching), or not training at all. */
-const SKIPPED_TYPES = new Set(['WeightTraining', 'Yoga', 'Pilates', 'Transition']);
+/** Logged on the app's own tabs already (strength), or not training at all. */
+const SKIPPED_TYPES = new Set(['WeightTraining', 'Pilates', 'Transition']);
+/** Types that say nothing about what was done, so the name gets a say. */
+const VAGUE_TYPES = new Set(['Workout', 'Other']);
+const YOGA_NAME = /yoga|יוגה/i;
 
-/** Where an activity type goes: a run, a ride, other cardio, or nowhere (null). */
-export function sportForType(type: string | null | undefined): ActivitySport | null {
+/**
+ * Where an activity type goes: a run, a ride, yoga, other cardio, or nowhere (null). A watch's own
+ * yoga profile arrives as Yoga; one made by hand arrives as a plain Workout that is only called yoga.
+ */
+export function sportForType(type: string | null | undefined, name?: string | null): ActivitySport | null {
+  if (type === 'Yoga') return 'yoga';
+  if ((!type || VAGUE_TYPES.has(type)) && name && YOGA_NAME.test(name)) return 'yoga';
   if (!type) return 'cardio';
   if (RUN_TYPES.has(type)) return 'run';
   if (RIDE_TYPES.has(type)) return 'ride';
@@ -91,7 +99,7 @@ const pos = (x: unknown): number | null => {
  * stub, no start time). The day is the one on the athlete's own clock where it was done.
  */
 export function summaryFromActivity(a: IcuActivity): ImportedSummary | null {
-  const sport = sportForType(a.type);
+  const sport = sportForType(a.type, a.name);
   if (!sport || isUnavailable(a)) return null;
   const local = a.start_date_local ?? null;
   const startMs = a.start_date ? Date.parse(a.start_date) : local ? Date.parse(local) : NaN;
@@ -109,8 +117,9 @@ export function summaryFromActivity(a: IcuActivity): ImportedSummary | null {
     startedAt: new Date(startMs).toISOString(),
     finishedAt: new Date(startMs + elapsed * 1000).toISOString(),
     activeS: Math.round(moving),
-    distanceM: pos(a.distance) ?? 0,
-    ascentM: pos(a.total_elevation_gain) ?? 0,
+    // Yoga goes nowhere: whatever distance a watch adds up on the mat is noise.
+    distanceM: sport === 'yoga' ? 0 : (pos(a.distance) ?? 0),
+    ascentM: sport === 'yoga' ? 0 : (pos(a.total_elevation_gain) ?? 0),
     avgHr: pos(a.average_heartrate) === null ? null : Math.round(a.average_heartrate!),
     maxHr: pos(a.max_heartrate) === null ? null : Math.round(a.max_heartrate!),
     calories: pos(a.calories) === null ? null : Math.round(a.calories!),

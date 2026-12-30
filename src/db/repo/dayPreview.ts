@@ -3,8 +3,8 @@ import { formatDuration } from '../../domain/dates';
 import { describeBlock } from '../../domain/hiit';
 import type { Measure } from '../../domain/measure';
 import { formatClock, formatKm, labelOf, rateOf, SPORTS, type ActivitySport } from '../../domain/run';
-import { runsOn } from './runs';
-import type { CalendarKind } from '../../navigation/types';
+import { runsOn, yogaOn } from './runs';
+import type { CalendarMark } from '../../navigation/types';
 import { getHiitItems, getHiitSession } from './hiit';
 import { getStretchItems, getStretchSession } from './stretches';
 import { getWorkout, getWorkoutExercises } from './workouts';
@@ -31,7 +31,7 @@ function describeSets(sets: { weight: number; reps: number }[], measure: Measure
   return sets.map((s) => `${kg(s.weight)}×${s.reps}`).join(', ');
 }
 
-export function getDayPreview(kind: CalendarKind, date: string): DayPreview | null {
+export function getDayPreview(kind: CalendarMark, date: string): DayPreview | null {
   if (kind === 'workout') {
     const workout = getWorkout(date);
     if (!workout) return null;
@@ -52,6 +52,17 @@ export function getDayPreview(kind: CalendarKind, date: string): DayPreview | nu
     if (items.length === 0) return null;
     const lines = items.map((i) => ({ key: `s${i.id}`, label: i.name, sub: `${formatDuration(i.seconds)}${i.twoSided ? ' · L/R' : ''}`, done: i.done }));
     return { title: session.templateName ?? 'Ad-hoc stretches', lines, doneCount: lines.filter((l) => l.done).length };
+  }
+  if (kind === 'yoga') {
+    const sessions = yogaOn(date);
+    if (sessions.length === 0) return null;
+    const lines = sessions.map((r) => ({
+      key: `y${r.id}`,
+      label: r.name ?? SPORTS.yoga.label,
+      sub: [formatClock(r.activeS * 1000), r.avgHr ? `♥ ${r.avgHr}` : null].filter(Boolean).join(' · '),
+      done: true,
+    }));
+    return { title: SPORTS.yoga.label, lines, doneCount: lines.length };
   }
   // Cardio: the day's runs and rides first, then its routine's blocks.
   const recorded = runsOn(date);

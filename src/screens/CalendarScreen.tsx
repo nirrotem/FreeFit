@@ -14,27 +14,28 @@ import { getDayPreview, type DayPreview } from '../db/repo/dayPreview';
 import { getMonthMarkers, type DayMarker } from '../db/repo/workouts';
 import { colorFor } from '../db/repo/categories';
 import { formatDayTitle, formatMonthTitle, monthGrid, monthKey, relativeLabel, todayKey } from '../domain/dates';
-import type { CalendarKind, RootScreenProps } from '../navigation/types';
+import type { CalendarMark, RootScreenProps } from '../navigation/types';
 import { setSelectedDate, useSelectedDate } from '../state/selectedDate';
 import { colors, radius, spacing } from '../theme';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-const KINDS: CalendarKind[] = ['workout', 'stretch', 'hiit'];
-const TITLES: Record<CalendarKind, string> = { workout: 'Workouts', stretch: 'Stretching', hiit: 'Cardio' };
-const ICONS: Record<CalendarKind, 'barbell-outline' | 'body-outline' | 'fitness-outline'> = {
+const KINDS: CalendarMark[] = ['workout', 'stretch', 'yoga', 'hiit'];
+const TITLES: Record<CalendarMark, string> = { workout: 'Workouts', stretch: 'Stretching', yoga: 'Yoga', hiit: 'Cardio' };
+const ICONS: Record<CalendarMark, 'barbell-outline' | 'body-outline' | 'flower-outline' | 'fitness-outline'> = {
   workout: 'barbell-outline',
   stretch: 'body-outline',
+  yoga: 'flower-outline',
   hiit: 'fitness-outline',
 };
-const EMPTY: Record<CalendarKind, string> = { workout: 'No workout logged', stretch: 'No stretching logged', hiit: 'No cardio logged' };
+const EMPTY: Record<CalendarMark, string> = { workout: 'No workout logged', stretch: 'No stretching logged', yoga: 'No yoga logged', hiit: 'No cardio logged' };
 
 const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /**
- * The month view. It shows everything logged (workouts, stretching and cardio, imported runs
- * included); the title narrows it. Tapping a day previews what was logged there (template name
- * and items); "Go to day" then opens it on the day screen.
+ * The month view. It shows everything logged (workouts, stretching, yoga and cardio, what a watch
+ * recorded included); the title narrows it. Tapping a day previews what was logged there
+ * (template name and items); "Go to day" then opens it on the day screen.
  */
 export function CalendarScreen({ navigation, route }: RootScreenProps<'Calendar'>) {
   const { kind } = route.params;
@@ -49,7 +50,7 @@ export function CalendarScreen({ navigation, route }: RootScreenProps<'Calendar'
     requestAnimationFrame(() => scroller.current?.scrollTo({ y: Math.max(0, previewY.current - 80), animated: true }));
   };
   // Everything is shown to start with; the title narrows it down.
-  const [kinds, setKinds] = useState<CalendarKind[]>([...KINDS]);
+  const [kinds, setKinds] = useState<CalendarMark[]>([...KINDS]);
   // The day's preview lists the tab it was opened from first.
   const order = [kind, ...KINDS.filter((k) => k !== kind)];
   const [{ year, month }, setMonth] = useState(monthKey(selected));
@@ -60,7 +61,7 @@ export function CalendarScreen({ navigation, route }: RootScreenProps<'Calendar'
     }),
     [year, month, kinds.join(), picked, kind],
   );
-  const shown = previews.filter((p) => p.preview !== null) as { kind: CalendarKind; preview: DayPreview }[];
+  const shown = previews.filter((p) => p.preview !== null) as { kind: CalendarMark; preview: DayPreview }[];
 
   /** The title is a picker: untick a kind to hide it, or tick it again to bring it back. */
   const pickKinds = () => {
@@ -93,10 +94,11 @@ export function CalendarScreen({ navigation, route }: RootScreenProps<'Calendar'
     if (!m) return null;
     const dots = [];
     if (kinds.includes('workout')) dots.push(...m.categories.slice(0, 4).map((c) => <View key={c} style={[styles.dot, { backgroundColor: colorFor('exercise', c) }]} />));
-    // Stretching and HIIT get their tab's icon rather than a dot: their colours are shared with
+    // Stretching, yoga and HIIT get an icon rather than a dot: their colours are shared with
     // exercise categories (green is also Back, orange also Shoulders), so on "Everything" a
     // plain green dot couldn't say which it meant.
     if (kinds.includes('stretch') && m.stretch) dots.push(<Ionicons key="s" name="body" size={9} color={colors.green} style={styles.mark} />);
+    if (kinds.includes('yoga') && m.yoga) dots.push(<Ionicons key="y" name="flower" size={9} color={colors.pink} style={styles.mark} />);
     if (kinds.includes('hiit') && m.hiit) dots.push(<Ionicons key="h" name="fitness" size={9} color={colors.orange} style={styles.mark} />);
     return dots;
   };

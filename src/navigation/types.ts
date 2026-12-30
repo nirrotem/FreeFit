@@ -10,6 +10,8 @@ export type HiitBlockPreset = { name: string; kind: 'interval' | 'steady'; workS
 
 /** Which tab a calendar belongs to: it marks and previews only that tab's logs. */
 export type CalendarKind = 'workout' | 'stretch' | 'hiit';
+/** What the calendar can show: each tab's logs, and yoga from the watch, which has no tab of its own. */
+export type CalendarMark = CalendarKind | 'yoga';
 
 export type RootStackParamList = {
   Tabs: undefined;
