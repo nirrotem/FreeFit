@@ -68,7 +68,7 @@ export function RunSummaryScreen({ navigation, route }: RootScreenProps<'RunSumm
 
   // A recorded run shows the six it always has; an import leaves out what it doesn't have (the
   // elliptical has no distance) and adds the heart rate.
-  const cardio = run.sport === 'cardio';
+  const cardio = run.sport === 'cardio' || run.sport === 'yoga';
   const stats = [
     !cardio || far ? { label: 'Distance', value: `${formatKm(run.distanceM)} km` } : null,
     { label: 'Time', value: formatClock(run.activeS * 1000) },

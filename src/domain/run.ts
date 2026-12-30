@@ -16,9 +16,10 @@ export type Sport = 'run' | 'ride';
 /**
  * What a stored row of `runs` can be. On top of what the phone records, cardio imported from
  * intervals.icu that is neither a run nor a ride (a walk, the elliptical, a row, a swim) is kept
- * as 'cardio', with its own type (`activity_type`) saying which.
+ * as 'cardio', with its own type (`activity_type`) saying which. Yoga done with a watch comes the
+ * same way but isn't cardio: it has its own mark on the calendar and shows on the Stretching tab.
  */
-export type ActivitySport = Sport | 'cardio';
+export type ActivitySport = Sport | 'cardio' | 'yoga';
 
 export const SPORTS: Record<
   ActivitySport,
@@ -26,7 +27,7 @@ export const SPORTS: Record<
     label: string;
     noun: string;
     plural: string;
-    icon: 'walk' | 'bicycle' | 'pulse';
+    icon: 'walk' | 'bicycle' | 'pulse' | 'flower';
     /** Faster than this over a few seconds is a GPS jump, not movement. */
     maxSpeedMs: number;
     /** Splits are shown, and read out, every this many whole kilometres. */
@@ -39,13 +40,14 @@ export const SPORTS: Record<
   ride: { label: 'Ride', noun: 'ride', plural: 'rides', icon: 'bicycle', maxSpeedMs: 25, splitKm: 5 },
   // Only ever imported, never recorded here, so the speed limit is never used.
   cardio: { label: 'Cardio', noun: 'session', plural: 'cardio sessions', icon: 'pulse', maxSpeedMs: 25, splitKm: 1 },
+  yoga: { label: 'Yoga', noun: 'yoga session', plural: 'yoga sessions', icon: 'flower', maxSpeedMs: 25, splitKm: 1 },
 };
 
 /** The sports the phone can record itself, in the order their start buttons are shown. */
 export const RECORDABLE: Sport[] = ['run', 'ride'];
 
 export const isSport = (x: unknown): x is Sport => x === 'run' || x === 'ride';
-export const isActivitySport = (x: unknown): x is ActivitySport => isSport(x) || x === 'cardio';
+export const isActivitySport = (x: unknown): x is ActivitySport => isSport(x) || x === 'cardio' || x === 'yoga';
 
 const ACTIVITY_LABELS: Record<string, string> = {
   HighIntensityIntervalTraining: 'HIIT',

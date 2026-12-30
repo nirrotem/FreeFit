@@ -10,6 +10,7 @@ export const colors = {
   green: '#30D158',
   red: '#FF453A',
   orange: '#FF9F0A',
+  pink: '#FF6FAE',
 };
 
 /** Opacity used for the "suggested but not locked in" template on the day screen. */

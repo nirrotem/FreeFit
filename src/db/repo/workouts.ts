@@ -761,7 +761,7 @@ export function moveWorkoutExercise(id: number, direction: -1 | 1) {
 }
 
 
-export type DayMarker = { categories: Category[]; stretch: boolean; hiit: boolean };
+export type DayMarker = { categories: Category[]; stretch: boolean; hiit: boolean; yoga: boolean };
 
 /** Which days in a month have something logged, for the calendar dots. */
 export function getMonthMarkers(year: number, month: number): Record<string, DayMarker> {
@@ -786,14 +786,17 @@ export function getMonthMarkers(year: number, month: number): Record<string, Day
     prefix,
   );
   const out: Record<string, DayMarker> = {};
-  const at = (date: string) => (out[date] ??= { categories: [], stretch: false, hiit: false });
+  const at = (date: string) => (out[date] ??= { categories: [], stretch: false, hiit: false, yoga: false });
   for (const r of rows) {
     const m = at(r.date);
     if (!m.categories.includes(r.category)) m.categories.push(r.category);
   }
   for (const r of stretches) at(r.date).stretch = true;
   for (const r of hiit) at(r.date).hiit = true;
-  // A run is cardio too: it marks the day the same way.
-  for (const r of db.getAllSync<{ date: string }>('SELECT DISTINCT date FROM runs WHERE date LIKE ?', prefix)) at(r.date).hiit = true;
+  // A run is cardio too: it marks the day the same way. Yoga from the watch has its own mark.
+  for (const r of db.getAllSync<{ date: string; yoga: number }>("SELECT DISTINCT date, sport = 'yoga' AS yoga FROM runs WHERE date LIKE ?", prefix)) {
+    if (r.yoga) at(r.date).yoga = true;
+    else at(r.date).hiit = true;
+  }
   return out;
 }

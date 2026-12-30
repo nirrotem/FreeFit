@@ -11,6 +11,7 @@ import { TipTarget } from '../components/TipTarget';
 import { DateNav } from '../components/DateNav';
 import { DayTitle } from '../components/DayTitle';
 import { EmptyState } from '../components/EmptyState';
+import { YogaOnDay } from '../components/RunCard';
 import { showMenu } from '../components/menu';
 import { AddRow } from '../components/AddRow';
 import { ScreenHeader } from '../components/ScreenHeader';
@@ -30,6 +31,7 @@ import {
   setStretchSideDone,
   type StretchItem,
 } from '../db/repo/stretches';
+import { yogaOn } from '../db/repo/runs';
 import { setOrder } from '../db/repo/templates';
 import { chooseTemplateFor } from '../domain/chooseTemplate';
 import { suggestedStretchTemplateForDate } from '../domain/cycle';
@@ -76,7 +78,7 @@ export function StretchDayScreen() {
   // can tell it has been overtaken and shouldn't start its countdown.
   const runId = useRef(0);
 
-  const { session, items, suggestion, suggestedItems, templateCount } = useLiveQuery(() => {
+  const { session, items, suggestion, suggestedItems, templateCount, yogaCount } = useLiveQuery(() => {
     const session = getStretchSession(date);
     const items = session ? getStretchItems(session.id) : [];
     const suggestion = isToday && !session?.templateId ? suggestedStretchTemplateForDate(date) : null;
@@ -86,6 +88,8 @@ export function StretchDayScreen() {
       suggestion,
       suggestedItems: suggestion ? getStretchTemplateItems(suggestion.id) : [],
       templateCount: listStretchTemplates().length,
+      // A day with yoga on it isn't a day with nothing on it.
+      yogaCount: yogaOn(date).length,
     };
   }, [date, isToday]);
 
@@ -396,10 +400,12 @@ export function StretchDayScreen() {
               hint="Have some built from a few questions, or tap the list icon (top left) to write your own."
               action={{ label: 'Build me a plan', onPress: () => navigation.navigate('Onboarding', { only: 'stretch' }) }}
             />
-          ) : (
+          ) : yogaCount === 0 ? (
             <EmptyState icon="bed-outline" title="No stretching logged" hint="Add a stretch below." />
-          )
+          ) : null
         ) : null}
+
+        <YogaOnDay date={date} />
 
         <AddRow label="Add stretch" onAdd={() => navigation.navigate('StretchPicker', { target: { kind: 'day', date } })} />
         {items.length > 1 ? (

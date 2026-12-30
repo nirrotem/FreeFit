@@ -271,8 +271,8 @@ export async function syncNow(): Promise<SyncResult> {
         const streams = parseStreams(raw);
         const clock = movingClock(streams.time, streams.distance);
         extra = {
-          route: routeFromStreams(streams, clock, Date.parse(summary.startedAt)),
-          splits: summary.sport === 'cardio' ? [] : splitsFromStreams(clock, streams.distance),
+          route: summary.sport === 'yoga' ? [] : routeFromStreams(streams, clock, Date.parse(summary.startedAt)),
+          splits: summary.sport === 'cardio' || summary.sport === 'yoga' ? [] : splitsFromStreams(clock, streams.distance),
           hrSeries: hrSeries(streams.time, streams.heartrate),
         };
       } catch (e) {

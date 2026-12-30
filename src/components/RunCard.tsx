@@ -3,7 +3,7 @@ import { useNavigation } from '@react-navigation/native';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLiveQuery } from '../db/live';
-import { listRuns, runsOn } from '../db/repo/runs';
+import { listRuns, runsOn, yogaOn, type Run } from '../db/repo/runs';
 import { addDays, fromDateKey, todayKey } from '../domain/dates';
 import { agoLabel } from '../domain/intervals';
 import { formatClock, formatKm, labelOf, rateOf, RECORDABLE, SPORTS, type Sport } from '../domain/run';
@@ -129,14 +129,22 @@ export function RunQuickStart({ date }: { date: string }) {
 
 /** The runs and rides recorded on a day, listed with the rest of what was done. */
 export function RunsOnDay({ date }: { date: string }) {
+  return <ActivityRows rows={useLiveQuery(() => runsOn(date), [date])} />;
+}
+
+/** The yoga a watch recorded on a day, listed with that day's stretching. */
+export function YogaOnDay({ date }: { date: string }) {
+  return <ActivityRows rows={useLiveQuery(() => yogaOn(date), [date])} />;
+}
+
+function ActivityRows({ rows }: { rows: Run[] }) {
   const navigation = useNavigation();
-  const day = useLiveQuery(() => runsOn(date), [date]);
-  if (day.length === 0) return null;
+  if (rows.length === 0) return null;
   return (
     <View style={styles.list}>
-      {day.map((r) => {
+      {rows.map((r) => {
         const rate = rateOf(r.sport, r.distanceM, r.activeS * 1000);
-        // Other cardio may have no distance at all (the elliptical): then time is the headline.
+        // Other cardio may have no distance at all (the elliptical), and yoga never does: then time is the headline.
         const far = r.distanceM >= 10;
         const sub = [
           far ? formatClock(r.activeS * 1000) : null,

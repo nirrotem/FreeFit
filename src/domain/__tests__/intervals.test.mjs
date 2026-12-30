@@ -15,7 +15,7 @@ import {
   summaryFromActivity,
   syncOldest,
 } from '../intervals.ts';
-import { activityLabel, caloriesFor, labelOf } from '../run.ts';
+import { activityLabel, caloriesFor, isActivitySport, labelOf } from '../run.ts';
 
 const ACTIVITY = {
   id: 'i12345678',
@@ -46,8 +46,43 @@ test('activity types land on the right tab, and strength stays out', () => {
   assert.equal(sportForType('Elliptical'), 'cardio');
   assert.equal(sportForType('HighIntensityIntervalTraining'), 'cardio');
   assert.equal(sportForType('WeightTraining'), null, 'lifting is logged on the Workout tab');
-  assert.equal(sportForType('Yoga'), null);
+  assert.equal(sportForType('Pilates'), null);
   assert.equal(sportForType(undefined), 'cardio');
+});
+
+test('yoga is its own thing, also when only its name says so', () => {
+  assert.equal(sportForType('Yoga'), 'yoga');
+  assert.equal(sportForType('Workout', 'Morning Yoga'), 'yoga', 'a hand-made watch profile arrives as a plain Workout');
+  assert.equal(sportForType('Other', 'יוגה'), 'yoga');
+  assert.equal(sportForType(null, 'Yoga'), 'yoga');
+  assert.equal(sportForType('Workout', 'Circuit'), 'cardio');
+  assert.equal(sportForType('Run', 'Run to yoga'), 'run', 'a type that says what it was wins over the name');
+  assert.equal(sportForType('WeightTraining', 'Yoga and weights'), null);
+  assert.equal(labelOf('yoga', 'Yoga'), 'Yoga');
+  assert.equal(isActivitySport('yoga'), true);
+});
+
+test('a yoga session keeps its time and heart rate, and no distance', () => {
+  const s = summaryFromActivity({
+    id: 'i77',
+    type: 'Yoga',
+    name: 'Yoga',
+    start_date: '2026-12-28T06:00:00Z',
+    start_date_local: '2026-12-28T07:00:00',
+    moving_time: 0,
+    elapsed_time: 2700,
+    distance: 35,
+    total_elevation_gain: 3,
+    average_heartrate: 91.6,
+    max_heartrate: 118,
+    calories: 140,
+  });
+  assert.equal(s.sport, 'yoga');
+  assert.equal(s.date, '2026-12-28');
+  assert.equal(s.activeS, 2700, 'no moving time on the mat: the whole session counts');
+  assert.equal(s.distanceM, 0);
+  assert.equal(s.ascentM, 0);
+  assert.equal(s.avgHr, 92);
 });
 
 test('activity types read as words', () => {

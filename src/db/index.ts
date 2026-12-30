@@ -579,6 +579,11 @@ const MIGRATIONS: (() => void)[] = [
   // regular sets: '1rm' (heaviest single) or 'max' (most reps, or longest time). The row's sets
   // are the attempts; progression skips the row, so the test neither moves nor holds the targets.
   () => addColumn('workout_exercises', 'test_kind', 'TEXT'),
+
+  // v32: yoga from intervals.icu is imported now (sport 'yoga'); before this it was passed over.
+  // Forgetting when the last sync was makes the next one list the whole chosen range again, so
+  // yoga already done comes in too. Only activities that aren't here yet fetch their streams.
+  () => db.execSync("DELETE FROM settings WHERE key = 'intervals_synced_at'"),
 ];
 
 export function migrate() {
